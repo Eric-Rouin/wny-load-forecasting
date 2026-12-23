@@ -61,6 +61,7 @@ The model comparison needs two more packages, XGBoost and PyTorch:
 pip install -r requirements-models.txt
 python -m experiments.model_comparison test     # about 10 minutes
 python -m experiments.model_comparison report
+python -m experiments.demand_drift test        # uses the predictions saved by the first command
 ```
 
 ### Daily job
@@ -212,10 +213,44 @@ settings on months from before the test period, then ran the test once:
 - **Linear regression did better than expected,** ahead of the random forest and the neural
   network, helped by a few hand-made columns for the curves in the weather response.
 
+### Helping the models follow demand
+
+The neural network's problem was the level of demand, so I tried four ways to fix that
+(`experiments/demand_drift.py`), choosing between them on the two years before the test:
+
+- **Three changes to its training didn't help.** Predicting the change from recent demand was
+  clearly worse (3.21% against 2.67%), because recent days carry their own weather with them.
+  Counting recent years more, or finishing with extra training on the last year, did no better
+  than leaving it alone.
+- **Learning from recent errors did.** Each morning, move the forecast by half of its average
+  miss over the last three full days known by then. It needs no retraining, and works for any
+  model.
+
+![Error before and after learning from recent errors](reports/figures/demand_drift.png)
+
+| Test error, before → after | Day-ahead weather | Actual weather |
+|---|---|---|
+| Neural network | 4.12% → 3.56% | 4.01% → 3.29% |
+| LightGBM | 3.49% → 3.36% | 3.14% → 2.99% |
+| Average of the two | 3.54% → **3.28%** | 3.31% → **2.96%** |
+| NYISO | 3.06% → 2.90% | 3.06% → 2.90% |
+
+With the correction on both, averaging LightGBM with the network now beats LightGBM alone by
+0.07 points with day-ahead weather; with actual weather the two are too close to call. There,
+the average's error is below NYISO's published 3.06%, but that is a tie (95% range of the
+difference −0.29 to +0.08), and NYISO's forecast would gain from the same correction. With
+day-ahead weather, NYISO is still ahead.
+
+The live model doesn't use this yet. It retrains every day, which already does part of the
+same job: in a separate run with weekly instead of monthly retraining, the correction improved
+LightGBM by only 0.06 to 0.07 points, which could be chance. One more caution: the test results
+without the correction were already known when I looked for a fix, though its settings were
+chosen without them.
+
 Full numbers: `reports/backtest_metrics.json`, `reports/backtest_monthly_mape.csv` and the
 ten worst days in `reports/worst_days.csv`. The experiment's are in
 `reports/solar_experiment.csv`, and the model comparison's in `reports/model_comparison.csv`
-and `reports/model_tuning.csv`.
+and `reports/model_tuning.csv`. The drift experiment's are in `reports/drift_*.csv`.
 
 ## Known limitations
 
@@ -239,6 +274,5 @@ and `reports/model_tuning.csv`.
    then hyperparameter tuning and more weather points
 3. ~~Daily job: fetch data, forecast tomorrow, score yesterday~~ (done: `wnyload.daily`,
    in Docker, scheduled on a home server)
-4. ~~Compare kinds of model~~ (done; see Results). Next: help the neural network follow changes
-   in the level of demand
+4. ~~Compare kinds of model, and help them follow changes in demand~~ (done; see Results)
 5. ~~Dashboard~~ (done: `web/`, published from the home server through Cloudflare Tunnel)

@@ -78,15 +78,33 @@ class HourlyRidge:
 
 
 class NeuralNet:
-    """Hour, weekday and month as learned vectors, joined with the scaled numbers, then 3 layers."""
+    """Hour, weekday and month as learned vectors, joined with the scaled numbers, then 3 layers.
 
-    def __init__(self, width: int, epochs: int, dropout: float, lr: float = 2e-3, batch: int = 512, seed: int = 0):
+    Three ways to help it follow slow changes in demand (experiments/demand_drift.py):
+      change        predict the difference from recent load at the same hour (the mean of 2 and
+                    7 days earlier) and see the other loads relative to it, never the level
+      half_life     in training, an hour this many years old counts half as much as a new one
+      extra_epochs  finish with this many gentle passes over the last year only
+    """
+
+    def __init__(self, width: int, epochs: int, dropout: float, lr: float = 2e-3, batch: int = 512, seed: int = 0,
+                 change: bool = False, half_life: float | None = None, extra_epochs: int = 0):
         self.width, self.epochs, self.dropout = width, epochs, dropout
         self.lr, self.batch, self.seed = lr, batch, seed
+        self.change, self.half_life, self.extra_epochs = change, half_life, extra_epochs
 
-    def _inputs(self, X):
-        import torch
+    def _split(self, X) -> tuple[np.ndarray, np.ndarray]:
+        """The numeric inputs, and the recent load to add back to each prediction (or 0)."""
         v = X[NUMERIC].to_numpy(dtype=np.float64)
+        if not self.change:
+            return v, np.zeros(len(X))
+        recent = X[["load_same_hour_d2", "load_same_hour_d7"]].mean(axis=1).to_numpy()
+        loads = [i for i, f in enumerate(NUMERIC) if f.startswith("load_")]
+        v[:, loads] -= recent[:, None]
+        return v, recent
+
+    def _inputs(self, X, v):
+        import torch
         z = np.nan_to_num((v - self.mean) / self.std)  # missing becomes the average...
         z = np.hstack([z, np.isnan(v[:, self.gaps]).astype(float)])  # ...plus a flag saying so
         return (torch.tensor(X[list(CATEGORIES)].to_numpy(dtype=np.int64)), torch.tensor(z, dtype=torch.float32))
@@ -96,12 +114,17 @@ class NeuralNet:
         from torch import nn
 
         torch.manual_seed(self.seed)
-        v = X[NUMERIC].to_numpy(dtype=np.float64)
+        v, recent = self._split(X)
+        usable = ~np.isnan(recent)  # only the very first days have no recent load
+        X, y, v = X[usable], np.asarray(y)[usable] - recent[usable], v[usable]
         self.mean, self.std = np.nanmean(v, axis=0), np.nanstd(v, axis=0) + 1e-9
         self.gaps = np.isnan(v).any(axis=0)
         self.y_mean, self.y_std = float(np.mean(y)), float(np.std(y))
-        cats, nums = self._inputs(X)
-        target = torch.tensor((np.asarray(y) - self.y_mean) / self.y_std, dtype=torch.float32)
+        cats, nums = self._inputs(X, v)
+        target = torch.tensor((y - self.y_mean) / self.y_std, dtype=torch.float32)
+        age = X["years"].max() - X["years"].to_numpy()
+        weight = 0.5 ** (age / self.half_life) if self.half_life else np.ones(len(age))
+        weight = torch.tensor(weight / weight.mean(), dtype=torch.float32)
 
         class Net(nn.Module):
             def __init__(net):
@@ -117,24 +140,31 @@ class NeuralNet:
                 return net.body(torch.cat([e(c[:, i]) for i, e in enumerate(net.emb)] + [x], 1)).squeeze(1)
 
         self.net = Net()
-        opt = torch.optim.AdamW(self.net.parameters(), lr=self.lr, weight_decay=1e-3)
-        steps = self.epochs * -(-len(target) // self.batch)
-        plan = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=self.lr, total_steps=steps)
-        loss_fn = nn.HuberLoss(delta=0.5)  # less swayed by the odd freak hour than squared error
+        loss_fn = nn.HuberLoss(delta=0.5, reduction="none")  # less swayed by freak hours than squared error
+
+        def train(rows, epochs, lr):
+            opt = torch.optim.AdamW(self.net.parameters(), lr=lr, weight_decay=1e-3)
+            steps = epochs * -(-len(rows) // self.batch)
+            plan = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=lr, total_steps=steps)
+            for _ in range(epochs):
+                for pick in rows[torch.randperm(len(rows))].split(self.batch):
+                    opt.zero_grad()
+                    (loss_fn(self.net(cats[pick], nums[pick]), target[pick]) * weight[pick]).mean().backward()
+                    opt.step()
+                    plan.step()
+
         self.net.train()
-        for _ in range(self.epochs):
-            for rows in torch.randperm(len(target)).split(self.batch):
-                opt.zero_grad()
-                loss_fn(self.net(cats[rows], nums[rows]), target[rows]).backward()
-                opt.step()
-                plan.step()
+        train(torch.arange(len(target)), self.epochs, self.lr)
+        if self.extra_epochs:
+            train(torch.tensor(np.flatnonzero(age < 1)), self.extra_epochs, self.lr / 5)
         self.net.eval()
         return self
 
     def predict(self, X):
         import torch
+        v, recent = self._split(X)
         with torch.no_grad():
-            return self.net(*self._inputs(X)).numpy().astype(float) * self.y_std + self.y_mean
+            return self.net(*self._inputs(X, v)).numpy().astype(float) * self.y_std + self.y_mean + recent
 
 
 def make(name: str, threads: int = 1, **overrides):

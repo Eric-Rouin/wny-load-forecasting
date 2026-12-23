@@ -1,0 +1,8 @@
+version,mape,bias_mw,typical_monthly_bias_mw,mape_averaged_with_lightgbm
+lightgbm,2.68,-5.08,18.06,2.68
+first version,2.67,-3.39,21.94,2.53
+predict the change,3.21,-1.06,15.09,2.66
+recent years count more,2.71,-7.98,22.92,2.55
+extra training on last year,2.76,-6.88,24.54,2.58
+change + recent years,3.28,1.39,17.55,2.69
+change + extra training,3.29,-0.39,18.13,2.69
