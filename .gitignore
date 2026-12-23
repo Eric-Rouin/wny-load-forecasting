@@ -5,6 +5,7 @@ reports/forecasts/
 __pycache__/
 *.pyc
 .venv/
+.venv-gpu/
 .ipynb_checkpoints/
 reports/live/
 node_modules/

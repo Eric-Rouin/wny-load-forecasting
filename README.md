@@ -4,9 +4,9 @@
 
 Forecasting hourly electricity demand for **NYISO Zone A (West)**, the Buffalo region,
 one day ahead, and comparing the model honestly against simple baselines and NYISO's
-own published forecast. Five kinds of model, from linear regression to a PyTorch neural
-network, are [compared on the same two years](#which-kind-of-model-works-best). A
-self-updating dashboard, hosted on a home server, publishes a forecast every day and tracks
+own published forecast. Six kinds of model, from linear regression to a
+[PyTorch transformer trained on a graphics card](#a-transformer), are compared on the same two
+years. A self-updating dashboard, hosted on a home server, publishes a forecast every day and tracks
 its accuracy over time.
 
 ## The problem
@@ -62,6 +62,16 @@ pip install -r requirements-models.txt
 python -m experiments.model_comparison test     # about 10 minutes
 python -m experiments.model_comparison report
 python -m experiments.demand_drift test        # uses the predictions saved by the first command
+```
+
+The transformer needs a graphics card, and its own environment (`requirements-gpu.txt` has the
+steps). It uses the tables and predictions saved by the commands above and by the weather
+experiment:
+
+```bash
+python -m experiments.weather_sources download  # then: choose, test
+python -m experiments.transformer test          # about 30 minutes on a Radeon RX 7900 XT
+python -m experiments.transformer report
 ```
 
 ### Daily job
@@ -272,6 +282,45 @@ a reminder that a two-year average hides hard stretches: from November 1 to Dece
 which played no part in any choice, six services again beat one (4.82% against 4.96%), but
 NYISO's error was 3.89%.
 
+### A transformer
+
+The models above see one row per hour, with a few past loads picked by hand. A transformer, the
+design behind today's language models, can read the recent past hour by hour and learn for itself
+which hours matter. This one is small (about 600,000 parameters), written in PyTorch
+(`wnyload/transformer.py`) and trained on a graphics card. It reads three days of load, weather
+and calendar, plus the weather forecast, and predicts every hour up to the end of the next day at
+once. Each hour also comes with the load 2 and 7 days before it. Loads are given relative to the last week's average, so it can follow demand up or down.
+
+![Error of the transformer and earlier models](reports/figures/transformer.png)
+
+| | LightGBM | Transformer | Average of the two | NYISO |
+|---|---|---|---|---|
+| 16 earlier months, not used to choose settings | 2.70% | 2.46% | **2.34%** | 3.48% |
+| Test, day-ahead weather from six services | 3.26% | 2.82% | **2.73%** | 3.06% |
+| Test, actual weather | 3.14% | 2.65% | **2.60%** | 3.06% |
+| Nov 1 to Dec 22, 2026, day-ahead weather | 4.83% | 3.95% | 3.95% | **3.89%** |
+
+- **It is the first model here to clearly beat NYISO.** With day-ahead weather, the average of the
+  transformer and LightGBM is 0.33 points better (95% range 0.16 to 0.51), and better in 16 of
+  the 24 months. With weather from one service, as the live job has now, the two are level (3.00%
+  against 3.06%).
+- **Less history worked better.** Three days of context beat one and two weeks, and longer training
+  or a wider network didn't help. With only a few years of data, a bigger model learns the past
+  too closely.
+- **The random start matters,** by up to 0.15 points on the tuning months. So the forecast is the
+  average of three networks trained from different starts.
+- **It doesn't need the correction from recent errors.** That made it worse, on the earlier months
+  and in the test.
+
+Three cautions. It gets more to work with than the other models: every recent hour, not a chosen
+few. Its settings came from months before the test, but the idea of working relative to last
+week's average came from seeing the first neural network fail in the test. And on the newest
+weeks, which played no part in any choice, it is only level with NYISO, though well ahead of
+LightGBM.
+
+The live job doesn't use it yet. The home server has no graphics card, so retraining there would
+have to run on its processor.
+
 ### How sure is the forecast?
 
 A single number hides the uncertainty, so I tested ways to add a range that should hold 90% of
@@ -292,7 +341,8 @@ Full numbers: `reports/backtest_metrics.json`, `reports/backtest_monthly_mape.cs
 ten worst days in `reports/worst_days.csv`. The experiment's are in
 `reports/solar_experiment.csv`, and the model comparison's in `reports/model_comparison.csv`
 and `reports/model_tuning.csv`. The other experiments' are in
-`reports/drift_*.csv`, `reports/weather_*.csv` and `reports/ranges_*.csv`.
+`reports/drift_*.csv`, `reports/weather_*.csv`, `reports/transformer_*.csv` and
+`reports/ranges_*.csv`.
 
 ## Known limitations
 
@@ -314,9 +364,10 @@ and `reports/model_tuning.csv`. The other experiments' are in
 
 1. ~~First backtest and error analysis~~ (done; see Results)
 2. Feature and model improvements: ~~account for growing rooftop solar~~ (done; see Results),
-   ~~better weather input~~ (tested; see Results). Next: use six weather services, recent errors
-   and forecast ranges in the live job and on the dashboard
+   ~~better weather input~~ (tested; see Results). Next: use six weather services, the
+   transformer and forecast ranges in the live job and on the dashboard
 3. ~~Daily job: fetch data, forecast tomorrow, score yesterday~~ (done: `wnyload.daily`,
    in Docker, scheduled on a home server)
-4. ~~Compare kinds of model, and help them follow changes in demand~~ (done; see Results)
+4. ~~Compare kinds of model, help them follow changes in demand, and try a transformer~~ (done;
+   see Results)
 5. ~~Dashboard~~ (done: `web/`, published from the home server through Cloudflare Tunnel)

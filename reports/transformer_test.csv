@@ -1,0 +1,43 @@
+weather,version,mape,vs_lightgbm,low,high,bias_mw,vs_nyiso,nyiso_low,nyiso_high,months_beating_nyiso
+one service,lightgbm,3.491,0.0,0.0,0.0,-0.136,0.433,0.208,0.659,8
+one service,neural,4.123,0.632,0.405,0.867,34.333,1.065,0.764,1.377,4
+one service,transformer,3.117,-0.375,-0.544,-0.21,1.716,0.059,-0.126,0.241,10
+one service,transformer + lightgbm,3.0,-0.491,-0.593,-0.396,0.79,-0.058,-0.25,0.13,10
+one service,transformer + neural,3.218,-0.273,-0.42,-0.131,18.025,0.16,-0.054,0.371,10
+one service,all three,3.139,-0.353,-0.461,-0.247,11.971,0.081,-0.131,0.287,9
+one service,"lightgbm, recent errors",3.357,-0.134,-0.234,-0.038,-0.133,0.299,0.103,0.494,9
+one service,"neural, recent errors",3.564,0.073,-0.086,0.227,17.074,0.506,0.284,0.73,8
+one service,"transformer, recent errors",3.354,-0.137,-0.331,0.05,0.757,0.296,0.089,0.494,7
+one service,"transformer + lightgbm, recent errors",3.07,-0.421,-0.564,-0.285,0.312,0.012,-0.182,0.2,10
+one service,"transformer + neural, recent errors",3.188,-0.304,-0.464,-0.151,8.915,0.13,-0.064,0.322,9
+one service,"all three, recent errors",3.095,-0.397,-0.535,-0.268,5.899,0.037,-0.157,0.227,11
+one service,nyiso,3.058,-0.433,-0.659,-0.208,-19.025,0.0,0.0,0.0,0
+one service,earlier best,3.283,-0.208,-0.326,-0.093,8.47,0.225,0.027,0.425,9
+six services,lightgbm,3.259,0.0,0.0,0.0,-3.131,0.201,-0.001,0.404,7
+six services,neural,3.989,0.73,0.477,0.995,33.433,0.931,0.626,1.24,4
+six services,transformer,2.824,-0.435,-0.596,-0.281,0.388,-0.234,-0.4,-0.073,16
+six services,transformer + lightgbm,2.729,-0.53,-0.626,-0.442,-1.371,-0.329,-0.506,-0.164,16
+six services,transformer + neural,2.986,-0.273,-0.424,-0.123,16.91,-0.072,-0.277,0.117,13
+six services,all three,2.889,-0.37,-0.479,-0.261,10.23,-0.169,-0.362,0.013,11
+six services,"lightgbm, recent errors",3.13,-0.129,-0.217,-0.043,-1.612,0.072,-0.105,0.245,9
+six services,"neural, recent errors",3.353,0.094,-0.059,0.251,16.645,0.295,0.088,0.5,8
+six services,"transformer, recent errors",3.029,-0.23,-0.42,-0.044,0.114,-0.029,-0.219,0.156,13
+six services,"transformer + lightgbm, recent errors",2.798,-0.461,-0.593,-0.334,-0.749,-0.26,-0.435,-0.097,14
+six services,"transformer + neural, recent errors",2.912,-0.347,-0.497,-0.2,8.379,-0.146,-0.321,0.023,13
+six services,"all three, recent errors",2.827,-0.432,-0.56,-0.309,5.049,-0.231,-0.405,-0.062,12
+six services,nyiso,3.058,-0.201,-0.404,0.001,-19.025,0.0,0.0,0.0,0
+six services,earlier best,3.044,-0.215,-0.325,-0.109,7.516,-0.014,-0.198,0.163,10
+actual weather,lightgbm,3.144,0.0,0.0,0.0,6.276,0.086,-0.111,0.286,10
+actual weather,neural,4.011,0.867,0.623,1.127,40.709,0.953,0.622,1.293,5
+actual weather,transformer,2.651,-0.494,-0.664,-0.336,-0.391,-0.407,-0.574,-0.241,19
+actual weather,transformer + lightgbm,2.596,-0.549,-0.649,-0.457,2.943,-0.462,-0.632,-0.295,19
+actual weather,transformer + neural,2.899,-0.245,-0.383,-0.113,20.159,-0.159,-0.361,0.038,16
+actual weather,all three,2.814,-0.331,-0.426,-0.24,15.531,-0.244,-0.442,-0.053,14
+actual weather,"lightgbm, recent errors",2.991,-0.153,-0.242,-0.067,3.1,-0.067,-0.242,0.101,11
+actual weather,"neural, recent errors",3.295,0.15,-0.001,0.301,20.291,0.237,0.023,0.45,10
+actual weather,"transformer, recent errors",2.808,-0.336,-0.528,-0.15,-0.251,-0.25,-0.429,-0.068,17
+actual weather,"transformer + lightgbm, recent errors",2.618,-0.526,-0.663,-0.395,1.425,-0.44,-0.606,-0.276,19
+actual weather,"transformer + neural, recent errors",2.772,-0.372,-0.522,-0.228,10.02,-0.286,-0.461,-0.117,18
+actual weather,"all three, recent errors",2.693,-0.451,-0.577,-0.331,7.713,-0.365,-0.535,-0.194,18
+actual weather,nyiso,3.058,-0.086,-0.286,0.111,-19.025,0.0,0.0,0.0,0
+actual weather,earlier best,2.955,-0.189,-0.294,-0.085,11.695,-0.103,-0.291,0.082,11

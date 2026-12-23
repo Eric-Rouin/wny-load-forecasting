@@ -1,0 +1,10 @@
+# Only for experiments/transformer.py, in an environment of its own; nothing else needs these.
+#
+# PyTorch comes first, from the index for your graphics card. This is what was used here (AMD
+# Radeon RX 7900 XT, Windows 11, Python 3.12, driver 26.12.1):
+#   python -m venv .venv-gpu
+#   .venv-gpu\Scripts\pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ "torch[device-gfx1100]==2.15.0+rocm10.2.0"
+#   .venv-gpu\Scripts\pip install -r requirements-gpu.txt
+# For other cards, see pytorch.org or AMD's PyTorch page. AMD cards also appear as "cuda".
+-r requirements.txt
+torch>=2.4
