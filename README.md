@@ -26,14 +26,14 @@ had finished by then, so the backtest never sees information the model wouldn't 
 | NYISO `isolf` | NYISO's own load forecast | Benchmark to beat |
 | Open-Meteo archive / forecast | Hourly Buffalo (KBUF) weather | Weather features |
 
-**Features:** hour, day of week, season, holidays; load from the same hour 1 day (when
+**Features:** hour, day of week, season, holidays, years since 2018; load from the same hour 1 day (when
 known), 2 days and 7 days earlier, last observed load, mean load two days earlier;
 temperature, humidity, dew point, cloud cover, wind, solar radiation, heating and cooling
 degree hours, 24-hour mean temperature.
 
 **Validation:** walk-forward. Each month, the model is retrained on everything observed
 before that month's first forecast, then forecasts the whole month. Results are reported
-over the last 24 months on hours where every model has a forecast.
+over the last 24 complete months on hours where every model has a forecast.
 
 **Baselines**
 - *Seasonal naive:* the same hour one week earlier
@@ -112,59 +112,75 @@ need to be opened.
 
 ## Results
 
-Walk-forward backtest, November 2024 to October 2026, 17,204 hours where every model has a
+Walk-forward backtest, November 2024 to October 2026, 17,520 hours where every model has a
 forecast:
 
 | Forecast | MAPE | MAE | RMSE |
 |---|---|---|---|
-| NYISO day-ahead forecast | **3.05%** | 52 MW | 67 MW |
-| This model (LightGBM) | 3.87% | 64 MW | 87 MW |
-| Same hour last week | 7.95% | 135 MW | 185 MW |
+| NYISO day-ahead forecast | **3.06%** | 52 MW | 67 MW |
+| This model (LightGBM) | 3.14% | 53 MW | 70 MW |
+| Same hour last week | 7.89% | 134 MW | 183 MW |
 
 ![Forecast error by model](reports/figures/accuracy.png)
 
-The model cuts the naive baseline's error in half but does not yet beat NYISO. It stays within
-about half a point of NYISO overnight and in the evening; roughly three quarters of the gap
-comes from the hours between 9 AM and 5 PM. The model did better than NYISO in 5 of the 24
-months, all between November and February.
+The model comes within a tenth of a point of NYISO, and did better in 10 of the 24 months.
+This backtest gives it the weather that actually happened, though. With weather forecasts
+from the day before, which is all the live job has, its error is **3.49%** (see below), so
+NYISO is still ahead.
+
+### What fixed the first version: solar, or just time?
+
+The first version scored 3.86%. Its forecasts were too high around midday, and by more every
+year: +130 MW from 10 AM to 3 PM in the second half of 2026. The likely cause was rooftop
+solar, which lowers the load the grid sees on sunny days and keeps growing. So I tested ways
+to tell the model about it (`python -m experiments.solar_and_trend`):
+
+![Results of the solar experiment](reports/figures/solar_experiment.png)
+
+- **A calendar trend did most of the work.** The first version had no feature that told 2019
+  apart from 2026, so it averaged old years in with recent ones. Adding the number of years
+  since the data starts removed most of the midday error.
+- **Solar data added little on top.** Growth in installed capacity, from the state's list of
+  projects, made no measurable difference. Adding NYISO's rooftop solar forecast as well
+  gained less than 0.1 points. That isn't worth two more data sources in the daily job, so
+  the model uses only the trend.
+- **Two small errors turned up on the way.** Open-Meteo's sunlight is the average of the hour
+  *before* its timestamp, so the model had been seeing the sun an hour late. And on the
+  25-hour day each fall, one feature used an hour that hadn't finished by the issue time.
+  Both are fixed; neither changed the overall score much.
+
+| Midday bias (10 AM to 3 PM) | First version | Now | NYISO |
+|---|---|---|---|
+| First half of 2026 | +78 MW | +30 MW | −20 MW |
+| Second half of 2026 | +130 MW | +29 MW | −25 MW |
+| Full sun (over 700 W/m²) | +121 MW | +31 MW | +2 MW |
+
+### Where it still falls short
+
+What's left of the gap to NYISO comes from the hours between 9 AM and 4 PM:
 
 ![Forecast error by hour of day](reports/figures/error_by_hour.png)
 
-**Why: rooftop solar.** Solar panels behind customers' meters lower the load the grid sees
-on sunny days, and there are more of them every year. The model learns from past years, so
-it expects more midday load than there now is. Its midday (10 AM to 3 PM) bias grows over
-time and with sunshine, while NYISO's has stayed within about 20 MW since 2025 and is zero on
-average in full sun:
+It also falls behind in very cold and warm weather, most of all on the hottest days. Its worst days include sharp
+midday drops that it only partly expects:
 
-| Midday hours | Model bias | NYISO bias |
-|---|---|---|
-| Second half of 2024 | −27 MW | −57 MW |
-| First half of 2026 | +78 MW | −20 MW |
-| Second half of 2026 | +130 MW | −20 MW |
-| Cloudy (under 100 W/m² of sunlight) | −25 MW | −66 MW |
-| Full sun (over 700 W/m²) | +121 MW | 0 MW |
-
-The model's worst days are all sunny spring and summer days, when actual load dropped
-sharply around midday and the model expected a normal day:
-
-![The model's worst days](reports/figures/worst_days.png)
-
-The same pattern shows up month by month (the gap widens from spring 2026) and by
-temperature (the model falls behind on warm, usually sunny, days):
-
-![Forecast error by month](reports/figures/monthly_error.png)
 ![Forecast error by temperature](reports/figures/error_by_temperature.png)
+![The model's worst days](reports/figures/worst_days.png)
+![Forecast error by month](reports/figures/monthly_error.png)
 ![Most recent backtest week](reports/figures/sample_week.png)
 
 Full numbers: `reports/backtest_metrics.json`, `reports/backtest_monthly_mape.csv` and the
-ten worst days in `reports/worst_days.csv`.
+ten worst days in `reports/worst_days.csv`. The experiment's are in
+`reports/solar_experiment.csv`.
 
 ## Known limitations
 
 - **Weather forecast vs. actual weather.** The backtest uses historical (reanalysis)
   weather, but the live system must use weather *forecasts*, which have their own errors.
-  Backtest accuracy is therefore somewhat optimistic; the live dashboard measures the
-  real number.
+  Backtest accuracy is therefore optimistic: 3.14%, against 3.49% with archived day-ahead
+  weather forecasts. That second figure leans the other way, because most of those forecasts
+  are a few hours older than the ones the live job gets. The live dashboard measures the real
+  number.
 - **Issue time vs. NYISO.** The comparison uses the NYISO file whose first forecast day is D
   (NYISO names files for that day, not the day they are posted). It is normally posted
   around 7 to 8 AM on day D-1, shortly before this model's 9 AM issue time. On a handful of
@@ -175,9 +191,8 @@ ten worst days in `reports/worst_days.csv`.
 ## Roadmap
 
 1. ~~First backtest and error analysis~~ (done; see Results)
-2. Feature and model improvements: account for growing rooftop solar first (a time trend,
-   weighting recent data more, or NYISO's rooftop solar estimates by zone), then
-   hyperparameter tuning and more weather points
+2. Feature and model improvements: ~~account for growing rooftop solar~~ (done; see Results),
+   then hyperparameter tuning and more weather points
 3. ~~Daily job: fetch data, forecast tomorrow, score yesterday~~ (done: `wnyload.daily`,
    in Docker, scheduled on a home server)
 4. ~~Dashboard~~ (done: `web/`, published from the home server through Cloudflare Tunnel)

@@ -179,8 +179,9 @@ function About() {
         demand, the time of day and year, holidays, and the weather forecast.
       </p>
       <p>
-        Its biggest weakness is sunny days. Rooftop solar panels lower the demand the grid sees, there are
-        more of them every year, and the model isn’t told about them yet. That’s the next improvement.
+        Its biggest weakness is the middle of the day, especially in warm weather. Rooftop solar panels lower
+        the demand the grid sees when the sun is out, and there are more of them every year, so the past is
+        only a partial guide.
       </p>
       <p><a href={GITHUB}>See the code and full results on GitHub</a></p>
     </section>

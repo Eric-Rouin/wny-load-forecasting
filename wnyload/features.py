@@ -35,6 +35,9 @@ def build_table(load: pd.Series, weather: pd.DataFrame) -> pd.DataFrame:
     df["dow"] = wall.dayofweek
     df["month"] = wall.month
     doy = wall.dayofyear.to_numpy()
+    # Years since the data starts. Demand drifts (rooftop solar lowers midday load a bit more
+    # every year), and without this the model averages old years in with recent ones.
+    df["years"] = (day - pd.Timestamp(config.START_DATE)).days / 365.25
     df["doy_sin"] = np.sin(2 * np.pi * doy / 365.25)
     df["doy_cos"] = np.cos(2 * np.pi * doy / 365.25)
     df["is_weekend"] = (wall.dayofweek >= 5).astype(int)
@@ -48,8 +51,10 @@ def build_table(load: pd.Series, weather: pd.DataFrame) -> pd.DataFrame:
     df["load_same_hour_d2"] = load.shift(48)
     df["load_same_hour_d7"] = load.shift(168)
 
-    # Same hour yesterday is only known for hours that finished before issue time.
-    known_yesterday = wall.hour <= config.ISSUE_HOUR - 1
+    # Same hour yesterday is only known for hours that finished before issue time. Compared as
+    # real moments, not clock hours, so it also holds on the 25-hour day when clocks go back.
+    issue = (day - pd.Timedelta(days=1) + pd.Timedelta(hours=config.ISSUE_HOUR)).tz_localize(config.LOCAL_TZ)
+    known_yesterday = idx - pd.Timedelta(hours=23) <= issue
     df["load_same_hour_d1"] = load.shift(24).where(known_yesterday)
 
     # Last observed hour before issue time (D-1 at ISSUE_HOUR-1), and mean of day D-2.
@@ -65,6 +70,11 @@ def build_table(load: pd.Series, weather: pd.DataFrame) -> pd.DataFrame:
     for col in config.WEATHER_VARS:
         if col in w:
             df[col] = w[col]
+    if "shortwave_radiation" in w:
+        # Open-Meteo's sunlight is the average of the hour *before* its timestamp, while load
+        # is stamped at the start of its hour, so the target hour's sunlight is one row later.
+        next_hour = weather["shortwave_radiation"].reindex(idx + pd.Timedelta(hours=1))
+        df["shortwave_radiation"] = next_hour.to_numpy()
     if "temperature_2m" in w:
         t = w["temperature_2m"]
         df["hdd"] = (BASE_TEMP_C - t).clip(lower=0)
@@ -76,7 +86,7 @@ def build_table(load: pd.Series, weather: pd.DataFrame) -> pd.DataFrame:
 
 
 FEATURES = [
-    "hour", "dow", "month", "doy_sin", "doy_cos", "is_weekend", "is_holiday",
+    "hour", "dow", "month", "years", "doy_sin", "doy_cos", "is_weekend", "is_holiday",
     "load_same_hour_d1", "load_same_hour_d2", "load_same_hour_d7",
     "load_last_known", "load_mean_d2",
     *config.WEATHER_VARS, "hdd", "cdd", "temp_mean_24h", "temp_x_hour_cdd",

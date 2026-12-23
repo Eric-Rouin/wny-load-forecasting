@@ -5,6 +5,10 @@ Datasets (all public, no account needed):
   isolf          NYISO's own load forecast (each daily file covers 6 days). Files are named
                  for the first day they forecast, not the day they are posted: the file
                  dated D is normally posted around 7-8 AM on day D-1.
+  btmdaforecast      NYISO's day-ahead forecast of rooftop ("behind-the-meter") solar output by
+                     zone, from November 2020. The file dated D is posted at 7:55 AM on day D-1.
+  btmactualforecast  NYISO's estimate of what that solar really produced. The file dated D is
+                     posted at 7:50 AM on day D+1.
 
 Monthly archives live at  http://mis.nyiso.com/public/csv/<ds>/<YYYYMM01><ds>_csv.zip
 Recent daily files are also posted to NYISO's OASIS site, used as a fallback.
@@ -22,6 +26,9 @@ import requests
 from . import config
 
 MIS_BASE = "http://mis.nyiso.com/public/csv"
+FILE_NAMES = {"btmactualforecast": "BTMEstimatedActual"}  # where it differs from the dataset name
+POSTED_AHEAD = {"isolf", "btmdaforecast"}  # the file for day D is posted on day D-1
+SOLAR_START = "2020-11-01"
 OASIS_BASE = "https://oasis-postings.prod.nysdi.com"
 OASIS_FOLDERS = {"palIntegrated": "INT_RT_ACT_LOAD", "isolf": "ISO_LF"}
 HEADERS = {"User-Agent": "wny-load-forecast (portfolio project)"}
@@ -56,11 +63,11 @@ def download(dataset: str, start: str = config.START_DATE, end: date | None = No
     time; older months only if they are missing. Refreshing the previous month as well
     completes a month whose file was first saved part-way through it.
 
-    Forecast files are dated one day ahead, so for isolf this looks one day past `end`: on
+    Forecast files are dated one day ahead, so for those this looks one day past `end`: on
     the last day of a month, tomorrow's forecast is already in next month's archive.
     """
     end = end or config.local_today()
-    last = end + timedelta(days=1) if dataset == "isolf" else end
+    last = end + timedelta(days=1) if dataset in POSTED_AHEAD else end
     out_dir = config.DATA_RAW / dataset
     out_dir.mkdir(parents=True, exist_ok=True)
     months = list(_months(pd.Timestamp(start).date(), last))
@@ -71,7 +78,7 @@ def download(dataset: str, start: str = config.START_DATE, end: date | None = No
         path = out_dir / f"{m:%Y%m}.zip"
         if path.exists() and m not in recent:
             continue
-        content = _get(f"{MIS_BASE}/{dataset}/{m:%Y%m01}{dataset}_csv.zip")
+        content = _get(f"{MIS_BASE}/{dataset}/{m:%Y%m01}{FILE_NAMES.get(dataset, dataset)}_csv.zip")
         if content is None:
             content = _zip_from_daily_files(dataset, m, last)
         if content is None:
@@ -88,7 +95,7 @@ def _zip_from_daily_files(dataset: str, month: date, end: date) -> bytes | None:
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
         d = month
         while d.month == month.month and d <= end:
-            name = f"{d:%Y%m%d}{dataset}.csv"
+            name = f"{d:%Y%m%d}{FILE_NAMES.get(dataset, dataset)}.csv"
             content = _get(f"{MIS_BASE}/{dataset}/{name}", retries=1)
             if content is None and dataset in OASIS_FOLDERS:
                 content = _get(
@@ -165,3 +172,29 @@ def load_nyiso_forecast(days_ahead: int = 1) -> pd.Series:
     s = s[~s.index.duplicated(keep="last")]
     s.name = "nyiso_forecast_mw"
     return s
+
+
+def load_solar(dataset: str) -> pd.DataFrame:
+    """Rooftop solar in the zone (MW) by UTC hour-beginning, and when each value was posted.
+
+    `dataset` is "btmdaforecast" (day-ahead forecast) or "btmactualforecast" (estimated
+    actual). `posted` is the file's own timestamp, so a backtest can ignore the few files
+    that came out too late to use.
+    """
+    parts = []
+    for path in sorted((config.DATA_RAW / dataset).glob("*.zip")):
+        with zipfile.ZipFile(path) as zf:
+            for info in sorted(zf.infolist(), key=lambda i: i.filename):
+                if not info.filename.lower().endswith(".csv"):
+                    continue
+                df = pd.read_csv(zf.open(info))
+                df = df[df["Zone Name"].str.upper() == config.ZONE_NAME_LOAD]
+                if df.empty:
+                    continue
+                posted = pd.Timestamp(*info.date_time).tz_localize(
+                    config.LOCAL_TZ, ambiguous=True, nonexistent="shift_forward").tz_convert("UTC")
+                parts.append(pd.DataFrame({"mw": df["MW Value"].to_numpy(), "posted": posted},
+                                          index=_to_utc(df["Time Stamp"], df.get("Time Zone")).to_numpy()))
+    out = pd.concat(parts).sort_index()
+    out.index = pd.DatetimeIndex(out.index, tz="UTC").floor("h")
+    return out[~out.index.duplicated(keep="last")]

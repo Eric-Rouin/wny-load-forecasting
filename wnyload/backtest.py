@@ -44,7 +44,11 @@ def metrics(y: pd.Series, p: pd.Series) -> dict:
 def walk_forward(table: pd.DataFrame, nyiso: pd.Series | None, test_months: int = 24) -> pd.DataFrame:
     data = table.dropna(subset=["load_mw"]).copy()
     local_month = data.index.tz_convert(config.LOCAL_TZ).tz_localize(None).to_period("M")
-    months = sorted(local_month.unique())[-test_months:]
+    months = sorted(local_month.unique())
+    last_hour = data.index.max().tz_convert(config.LOCAL_TZ).tz_localize(None)
+    if last_hour < months[-1].end_time.floor("h"):
+        months = months[:-1]  # leave out a month still in progress
+    months = months[-test_months:]
 
     preds = []
     for m in months:

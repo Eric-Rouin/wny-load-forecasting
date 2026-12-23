@@ -149,7 +149,7 @@ def by_hour_chart(pred: pd.DataFrame) -> None:
     ax.set_xlabel("Hour of day (local time)")
     ax.set_ylabel("MAPE (%)")
     _header(ax, "Forecast error by hour of day",
-            "The model stays close to NYISO at night but falls well behind in daylight hours")
+            "The model matches NYISO for most of the day but falls behind from 9 AM to 3 PM")
     _save(fig, "error_by_hour.png")
 
 
