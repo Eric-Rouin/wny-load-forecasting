@@ -1,0 +1,25 @@
+model,settings,mape,fit_seconds
+linear,{'alpha': 1.0},3.471,0.3
+linear,{'alpha': 10.0},3.479,0.3
+linear,{'alpha': 100.0},3.508,0.3
+linear,{'alpha': 1000.0},3.667,0.3
+forest,"{'max_features': 0.33, 'min_samples_leaf': 3}",3.069,3.3
+forest,"{'max_features': 0.5, 'min_samples_leaf': 3}",3.045,5.0
+forest,"{'max_features': 0.5, 'min_samples_leaf': 8}",3.137,4.2
+forest,"{'max_features': 0.8, 'min_samples_leaf': 3}",3.059,7.9
+xgboost,"{'learning_rate': 0.03, 'max_leaves': 63, 'min_child_weight': 40}",2.694,7.2
+xgboost,"{'learning_rate': 0.03, 'max_leaves': 31, 'min_child_weight': 40}",2.744,4.9
+xgboost,"{'learning_rate': 0.05, 'max_leaves': 31, 'min_child_weight': 40}",2.724,4.7
+xgboost,"{'learning_rate': 0.05, 'max_leaves': 15, 'min_child_weight': 40}",2.838,3.4
+xgboost,"{'learning_rate': 0.03, 'max_leaves': 63, 'min_child_weight': 100}",2.673,7.1
+xgboost,"{'learning_rate': 0.03, 'max_leaves': 127, 'min_child_weight': 100}",2.667,10.3
+lightgbm,"{'learning_rate': 0.03, 'num_leaves': 63, 'min_child_samples': 40}",2.656,3.3
+lightgbm,"{'learning_rate': 0.03, 'num_leaves': 31, 'min_child_samples': 40}",2.742,2.3
+lightgbm,"{'learning_rate': 0.05, 'num_leaves': 31, 'min_child_samples': 40}",2.743,2.1
+lightgbm,"{'learning_rate': 0.05, 'num_leaves': 15, 'min_child_samples': 40}",2.857,1.5
+lightgbm,"{'learning_rate': 0.03, 'num_leaves': 63, 'min_child_samples': 100}",2.659,3.2
+lightgbm,"{'learning_rate': 0.03, 'num_leaves': 127, 'min_child_samples': 100}",2.667,4.8
+neural,"{'width': 256, 'epochs': 30, 'dropout': 0.1}",2.729,42.3
+neural,"{'width': 128, 'epochs': 30, 'dropout': 0.1}",2.693,19.9
+neural,"{'width': 256, 'epochs': 15, 'dropout': 0.1}",2.682,17.9
+neural,"{'width': 256, 'epochs': 30, 'dropout': 0.25}",2.682,35.3

@@ -4,8 +4,10 @@
 
 Forecasting hourly electricity demand for **NYISO Zone A (West)**, the Buffalo region,
 one day ahead, and comparing the model honestly against simple baselines and NYISO's
-own published forecast. A self-updating dashboard, hosted on a home server, publishes a
-forecast every day and tracks its accuracy over time.
+own published forecast. Five kinds of model, from linear regression to a PyTorch neural
+network, are [compared on the same two years](#which-kind-of-model-works-best). A
+self-updating dashboard, hosted on a home server, publishes a forecast every day and tracks
+its accuracy over time.
 
 ## The problem
 
@@ -52,6 +54,14 @@ python -m wnyload.forecast        # forecast tomorrow, saved to reports/forecast
 been forecast at the time (trained only on data before 9 AM the day before), so it can be
 checked against the actual load. `python -m wnyload.charts` redraws the backtest charts
 without re-running the backtest.
+
+The model comparison needs two more packages, XGBoost and PyTorch:
+
+```bash
+pip install -r requirements-models.txt
+python -m experiments.model_comparison test     # about 10 minutes
+python -m experiments.model_comparison report
+```
 
 ### Daily job
 
@@ -169,9 +179,43 @@ midday drops that it only partly expects:
 ![Forecast error by month](reports/figures/monthly_error.png)
 ![Most recent backtest week](reports/figures/sample_week.png)
 
+### Which kind of model works best?
+
+Five kinds of model, given exactly the same features, training data and test hours
+(`experiments/model_comparison.py`, models in `wnyload/models.py`). I chose each one's
+settings on months from before the test period, then ran the test once:
+
+![Error of five kinds of model](reports/figures/model_comparison.png)
+
+| Model | Tuning months (2022 to 2024) | Test, day-ahead weather | Test, actual weather | Time to train |
+|---|---|---|---|---|
+| LightGBM (live model) | 2.66% | 3.49% | **3.14%** | 4 s |
+| XGBoost | 2.67% | 3.49% | 3.18% | 12 s |
+| Linear regression (ridge, one per hour) | 3.47% | 3.82% | 3.51% | under 1 s |
+| Random forest | 3.05% | 4.12% | 3.96% | 7 s |
+| Neural network (PyTorch) | 2.68% | 4.12% | 4.01% | 27 s |
+| Average of LightGBM and the neural network | **2.50%** | 3.54% | 3.31% | |
+| Average of all five | 2.61% | **3.47%** | 3.22% | |
+
+- **LightGBM stays.** XGBoost ties with it. So does the average of all five: its 0.02-point
+  lead with day-ahead weather is well within chance (95% range −0.11 to +0.07), and it would
+  mean training five models a day.
+- **The neural network looked as good as LightGBM until the test.** Demand fell during the
+  test period, and it didn't follow: its forecasts averaged 41 MW too high. Moving the
+  calendar forward a year lowers LightGBM's and XGBoost's forecasts by about 45 MW on
+  average, and the other three models' by 10 MW or less. With each month's average miss taken
+  out, the network's error is 3.0%, close to LightGBM's 2.9%, so it learned the daily and
+  weather patterns well and the overall level badly.
+  (`python -m experiments.model_comparison drift` repeats the calendar check.)
+- **That also undid the averaging.** Combining LightGBM with the neural network was the best
+  of all 26 combinations on the tuning months, and worse than LightGBM alone in the test.
+- **Linear regression did better than expected,** ahead of the random forest and the neural
+  network, helped by a few hand-made columns for the curves in the weather response.
+
 Full numbers: `reports/backtest_metrics.json`, `reports/backtest_monthly_mape.csv` and the
 ten worst days in `reports/worst_days.csv`. The experiment's are in
-`reports/solar_experiment.csv`.
+`reports/solar_experiment.csv`, and the model comparison's in `reports/model_comparison.csv`
+and `reports/model_tuning.csv`.
 
 ## Known limitations
 
@@ -195,4 +239,6 @@ ten worst days in `reports/worst_days.csv`. The experiment's are in
    then hyperparameter tuning and more weather points
 3. ~~Daily job: fetch data, forecast tomorrow, score yesterday~~ (done: `wnyload.daily`,
    in Docker, scheduled on a home server)
-4. ~~Dashboard~~ (done: `web/`, published from the home server through Cloudflare Tunnel)
+4. ~~Compare kinds of model~~ (done; see Results). Next: help the neural network follow changes
+   in the level of demand
+5. ~~Dashboard~~ (done: `web/`, published from the home server through Cloudflare Tunnel)

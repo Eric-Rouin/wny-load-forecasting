@@ -1,0 +1,4 @@
+# Only for experiments/model_comparison.py; the live forecast doesn't need these.
+-r requirements.txt
+xgboost>=3
+torch>=2.4
