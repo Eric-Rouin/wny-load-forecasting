@@ -1,7 +1,7 @@
-"""Write the one JSON file the web dashboard reads.
+"""Write the one JSON file the website reads.
 
-The dashboard (web/) is a static page: it has no database or API, it just loads
-reports/live/public/dashboard.json. The daily job rewrites that file after each run.
+The site (web/) is a static page: it has no database or API, it just loads
+reports/live/public/comparison.json. The daily job rewrites that file after each run.
 Everything in reports/live/public/ is served to visitors, so nothing else belongs there
 (error messages and logs stay in reports/live/).
 """
@@ -14,10 +14,11 @@ from pathlib import Path
 
 import pandas as pd
 
-from . import config
+from . import config, lineup
 
+FORECASTS = (lineup.AVERAGE, *lineup.MODELS, "nyiso")
 PUBLIC = config.REPORTS / "live" / "public"
-BACKTEST = config.REPORTS / "live_model_backtest.json"  # written by experiments.transformer report
+BACKTEST = config.REPORTS / "site_comparison.json"  # written by experiments.site_comparison
 
 
 def forecast_day_of(path: Path) -> date:
@@ -25,16 +26,22 @@ def forecast_day_of(path: Path) -> date:
 
 
 def read_forecast(path: Path, load: pd.Series, nyiso_latest: pd.Series) -> pd.DataFrame:
-    """One saved live forecast, with the actual load known so far.
+    """One saved live forecast: a column for each of FORECASTS, plus the actual load known so far.
 
-    The NYISO column is its forecast as it stood when ours was issued. If it wasn't posted
-    by then, fall back to the day-ahead file downloaded since.
+    A model that didn't run has an empty column. So does the average if either of its models is
+    missing, so that its scores always mean the same thing. NYISO's forecast is as it stood when
+    ours were issued; if it wasn't posted by then, the day-ahead file downloaded since fills in.
     """
     f = pd.read_csv(path, index_col="hour_utc")
     f.index = pd.to_datetime(f.index, utc=True)
-    f["nyiso_forecast_mw"] = f["nyiso_forecast_mw"].fillna(nyiso_latest.reindex(f.index))
+    if "lightgbm_mw" not in f:
+        f["lightgbm_mw"] = f["forecast_mw"]  # at first, LightGBM was the only model
+    for m in lineup.MODELS:
+        f[m] = f.get(f"{m}_mw", float("nan"))
+    f[lineup.AVERAGE] = f[list(lineup.IN_AVERAGE)].mean(axis=1, skipna=False)
+    f["nyiso"] = f["nyiso_forecast_mw"].fillna(nyiso_latest.reindex(f.index))
     f["actual_mw"] = load.reindex(f.index)
-    for col in ("transformer_mw", "low_mw", "high_mw"):  # forecasts from before the upgrade lack these
+    for col in ("low_mw", "high_mw"):
         if col not in f:
             f[col] = float("nan")
     return f
@@ -48,74 +55,77 @@ def _number(value, digits: int = 0):
 
 
 def _hours(f: pd.DataFrame) -> list[dict]:
+    """One entry per hour. Models with no forecast that day are left out of "forecast_mw"."""
+    made = [n for n in FORECASTS if f[n].notna().any()]
     local = f.index.tz_convert(config.LOCAL_TZ)
     return [
         {
             "hour": int(t.hour),  # local hour beginning; repeats or skips on DST change days
-            "model": _number(row.forecast_mw),
-            "nyiso": _number(row.nyiso_forecast_mw),
-            "actual": _number(row.actual_mw),
-            "temp_f": _number(row.temperature_f),
-            "low": _number(row.low_mw),
-            "high": _number(row.high_mw),
+            "forecast_mw": {n: _number(row[n]) for n in made},
+            "low_mw": _number(row["low_mw"]),  # the likely range, around the average
+            "high_mw": _number(row["high_mw"]),
+            "actual_mw": _number(row["actual_mw"]),
+            "temp_f": _number(row["temperature_f"]),
         }
-        for t, row in zip(local, f.itertuples())
+        for t, (_, row) in zip(local, f.iterrows())
     ]
 
 
+def _latest(day: str, f: pd.DataFrame) -> dict:
+    """The newest forecast, whose headline is the average unless one of its models didn't run."""
+    peak = f["forecast_mw"].idxmax()
+    return {
+        "day": day,
+        "peak": {"hour": int(peak.tz_convert(config.LOCAL_TZ).hour), "mw": _number(f["forecast_mw"].max())},
+        "missing": [m for m in lineup.MODELS if f[m].isna().any()],
+        "hours": _hours(f),
+    }
+
+
+def _errors(row: pd.Series, stat: str, digits: int) -> dict:
+    return {n: _number(row[f"{n}_{stat}"], digits) for n in FORECASTS if pd.notna(row[f"{n}_{stat}"])}
+
+
+def _live(scores: pd.DataFrame) -> dict:
+    """Average errors on the days when every forecast has a score, so they can be compared.
+
+    Days from before all the models ran are summed up apart, as LightGBM against NYISO.
+    """
+    mape = scores[[f"{n}_mape_pct" for n in FORECASTS]].set_axis(list(FORECASTS), axis=1).astype(float)
+    same = mape.dropna()
+    before = mape[mape[[m for m in lineup.MODELS if m != "lightgbm"]].isna().all(axis=1)]
+    before = before[["lightgbm", "nyiso"]].dropna()
+
+    def average(m: pd.DataFrame) -> dict | None:
+        return {"days": len(m), "error_pct": m.mean().round(2).to_dict()} if len(m) else None
+
+    return {"all_models": average(same), "before": average(before)}
+
+
 def _backtest() -> dict | None:
-    """The live model's score on past data, with day-ahead weather forecasts."""
+    """Every forecast's scores on past data, with day-ahead weather forecasts."""
     return json.loads(BACKTEST.read_text(encoding="utf-8")) if BACKTEST.exists() else None
 
 
 def build(folder: Path, load: pd.Series, nyiso_latest: pd.Series, scores: pd.DataFrame,
           run_at: str, ok: bool) -> dict:
     """Everything the page shows. Missing values become null, never NaN."""
-    paths = sorted(folder.glob("forecast_*.csv"))
-    frames = {str(forecast_day_of(p)): read_forecast(p, load, nyiso_latest) for p in paths}
-    latest = None
-    if frames:
-        day, f = list(frames.items())[-1]
-        latest = {"day": day, "hours": _hours(f), "both_models": bool(f["transformer_mw"].notna().all())}
-
-    scored = [
-        {
-            "day": str(s.day),
-            "model_error_pct": _number(s.model_mape_pct, 2),
-            "nyiso_error_pct": _number(s.nyiso_mape_pct, 2),
-            "model_error_mw": _number(s.model_mae_mw),
-            "nyiso_error_mw": _number(s.nyiso_mae_mw),
-        }
-        for s in scores.itertuples()
-    ]
+    frames = {str(forecast_day_of(p)): read_forecast(p, load, nyiso_latest)
+              for p in sorted(folder.glob("forecast_*.csv"))}
+    scored = [{"day": str(row["day"]), "error_pct": _errors(row, "mape_pct", 2)} for _, row in scores.iterrows()]
     last_scored = None
     if scored:
-        last_scored = {**scored[-1], "hours": _hours(frames[scored[-1]["day"]])}
-
-    # Average only days where both forecasts have a score, so the two are comparable.
-    both = scores.dropna(subset=["model_mape_pct", "nyiso_mape_pct"])
-    average = None
-    if len(both):
-        average = {
-            "days": len(both),
-            "model_error_pct": _number(both["model_mape_pct"].mean(), 2),
-            "nyiso_error_pct": _number(both["nyiso_mape_pct"].mean(), 2),
-            "model_wins": int((both["model_mape_pct"] < both["nyiso_mape_pct"]).sum()),
-        }
-
-    # The transformer joined LightGBM on this day. Earlier forecasts stay in the averages.
-    upgraded = next((day for day, f in frames.items() if f["transformer_mw"].notna().all()), None)
-    before = sum(s["day"] < upgraded for s in scored) if upgraded else 0
-
-    return {"run_at": run_at, "ok": ok, "upgraded": upgraded if before else None, "forecast": latest, "last_scored": last_scored,
-            "scores": scored, "average": average, "backtest": _backtest()}
+        last_scored = {**scored[-1], "error_mw": _errors(scores.iloc[-1], "mae_mw", 0),
+                       "hours": _hours(frames[scored[-1]["day"]])}
+    return {"run_at": run_at, "ok": ok, "forecast": _latest(*list(frames.items())[-1]) if frames else None,
+            "last_scored": last_scored, "scores": scored, "live": _live(scores), "past_data": _backtest()}
 
 
 def write(data: dict, folder: Path = PUBLIC) -> Path:
-    """Replace dashboard.json in one step, so a visitor never loads a half-written file."""
+    """Replace comparison.json in one step, so a visitor never loads a half-written file."""
     folder.mkdir(parents=True, exist_ok=True)
-    out = folder / "dashboard.json"
-    tmp = folder / "dashboard.json.tmp"
+    out = folder / "comparison.json"
+    tmp = folder / "comparison.json.tmp"
     tmp.write_text(json.dumps(data, allow_nan=False, separators=(",", ":")), encoding="utf-8")
     os.replace(tmp, out)
     return out

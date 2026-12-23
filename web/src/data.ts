@@ -1,60 +1,63 @@
-// The shape of dashboard.json, written by wnyload/dashboard_data.py after each daily run.
+// The shape of comparison.json, written by wnyload/dashboard_data.py after each daily run.
+import type { Id } from "./models";
+
+/** One number per forecast. A model that didn't run has none. */
+export type ByForecast = Partial<Record<Id, number | null>>;
+/** Past data also has the simplest possible forecast, for scale. */
+type WithLastWeek = ByForecast & { last_week: number };
 
 export type Hour = {
   hour: number; // local hour beginning, 0-23; repeats or skips on clock-change days
-  model: number | null;
-  nyiso: number | null;
-  actual: number | null;
+  forecast_mw: ByForecast;
+  low_mw: number | null; // the likely range around the average
+  high_mw: number | null;
+  actual_mw: number | null;
   temp_f: number | null;
-  low: number | null; // the likely range around the model's forecast
-  high: number | null;
 };
 
-export type Score = {
-  day: string;
-  model_error_pct: number | null;
-  nyiso_error_pct: number | null;
-  model_error_mw: number | null;
-  nyiso_error_mw: number | null;
-};
+export type Score = { day: string; error_pct: ByForecast };
+export type Group = { name: string; share_pct: number; error_pct: WithLastWeek };
+type Average = { days: number; error_pct: ByForecast };
 
-export type Dashboard = {
+export type Comparison = {
   run_at: string;
   ok: boolean;
-  upgraded: string | null; // first day forecast by both models, if earlier days are in the averages
-  forecast: { day: string; hours: Hour[]; both_models: boolean } | null;
-  last_scored: (Score & { hours: Hour[] }) | null;
+  forecast: { day: string; peak: { hour: number; mw: number }; missing: Id[]; hours: Hour[] } | null;
+  last_scored: (Score & { error_mw: ByForecast; hours: Hour[] }) | null;
   scores: Score[];
-  average: { days: number; model_error_pct: number; nyiso_error_pct: number; model_wins: number } | null;
-  backtest: {
+  live: { all_models: Average | null; before: Average | null };
+  past_data: {
     first_month: string;
     last_month: string;
     hours: number;
-    model_error_pct: number;
-    nyiso_error_pct: number;
-    last_week_error_pct: number;
+    error_pct: WithLastWeek;
+    months_beating_nyiso: WithLastWeek;
     range_held_pct: number;
+    by_month: { month: string; error_pct: WithLastWeek }[];
+    by_hour: { hour: number; error_pct: WithLastWeek }[];
+    by_season: Group[];
+    by_temperature: Group[];
   } | null;
 };
 
-export async function loadDashboard(): Promise<Dashboard> {
-  const response = await fetch("/data/dashboard.json");
-  if (!response.ok) throw new Error(`dashboard.json: HTTP ${response.status}`);
+export async function loadComparison(): Promise<Comparison> {
+  const response = await fetch("/data/comparison.json");
+  if (!response.ok) throw new Error(`comparison.json: HTTP ${response.status}`);
   return response.json();
 }
 
-/** The hour with the highest value, or null if the series is empty. */
-export function peak(hours: Hour[], key: "model" | "nyiso" | "actual") {
+/** The hour with one forecast's highest value, or null if it has none. */
+export function peak(hours: Hour[], id: Id) {
   let best: { hour: number; mw: number } | null = null;
   for (const h of hours) {
-    const mw = h[key];
-    if (mw !== null && (best === null || mw > best.mw)) best = { hour: h.hour, mw };
+    const mw = h.forecast_mw[id];
+    if (typeof mw === "number" && (best === null || mw > best.mw)) best = { hour: h.hour, mw };
   }
   return best;
 }
 
-/** Average of model minus NYISO over the hours that have both. */
-export function averageGap(hours: Hour[]): number | null {
-  const gaps = hours.flatMap((h) => (h.model !== null && h.nyiso !== null ? [h.model - h.nyiso] : []));
-  return gaps.length ? Math.round(gaps.reduce((a, b) => a + b, 0) / gaps.length) : null;
+/** The forecast with the lowest value, among those given. */
+export function lowest(values: ByForecast, ids: Id[]): Id | null {
+  const known = ids.filter((id) => typeof values[id] === "number");
+  return known.length ? known.reduce((a, b) => (values[b]! < values[a]! ? b : a)) : null;
 }

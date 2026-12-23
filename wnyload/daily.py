@@ -2,18 +2,18 @@
 
 Run it every morning shortly after config.ISSUE_HOUR (local time). Each run
   1. downloads new NYISO load and forecasts and new weather (everything, on a first run),
-  2. forecasts every hour of tomorrow into reports/live/forecasts/,
+  2. forecasts every hour of tomorrow, with each model, into reports/live/forecasts/,
   3. scores every live forecast whose day is complete in the actual-load data, rebuilding
      reports/live/scores.csv, so days missed while the machine was off are scored later,
-  4. rewrites reports/live/public/dashboard.json, the file the web dashboard reads,
+  4. rewrites reports/live/public/comparison.json, the file the website reads,
   5. appends one line to reports/live/runs.csv and its full output to reports/live/daily.log.
 
 Only this job writes to reports/live/. Its forecasts were issued the day before with
 weather *forecasts*, so their scores are the model's real accuracy. Backfills made with
 `python -m wnyload.forecast --day ...` stay in reports/forecasts/.
 
-Exits with status 1 if any step failed, so a scheduler can flag the run. If only the
-transformer failed, the forecast is LightGBM's alone: runs.csv then says "warning" and why.
+Exits with status 1 if any step failed, so a scheduler can flag the run. If only some of
+the models failed, the rest still forecast: runs.csv then says "warning" and why.
 """
 from __future__ import annotations
 
@@ -27,7 +27,7 @@ from zoneinfo import ZoneInfo
 
 import pandas as pd
 
-from . import config, dashboard_data, data_nyiso
+from . import config, dashboard_data, data_nyiso, lineup
 from .forecast import LIVE_FORECASTS, forecast_day, report, save
 
 LIVE = config.REPORTS / "live"
@@ -35,14 +35,18 @@ SCORES = LIVE / "scores.csv"
 RUNS = LIVE / "runs.csv"
 LOG = LIVE / "daily.log"
 
-MODELS = {"model": "forecast_mw", "nyiso": "nyiso_forecast_mw"}
+SCORED = (lineup.AVERAGE, *lineup.MODELS, "nyiso")
 RUN_FIELDS = ["run_at", "target_day", "status", "load_through", "train_hours",
               "forecast_peak_mw", "days_scored", "error"]
 
 
-def latest_nyiso_forecast() -> pd.Series:
+def latest_nyiso_forecast(folder=LIVE_FORECASTS) -> pd.Series:
+    """NYISO's day-ahead forecasts from the first live forecast on."""
+    days = [dashboard_data.forecast_day_of(p) for p in folder.glob("forecast_*.csv")]
+    if not days:
+        return pd.Series(dtype=float)
     try:
-        return data_nyiso.load_nyiso_forecast(days_ahead=1)
+        return data_nyiso.load_nyiso_forecast(days_ahead=1, since=min(days))
     except ValueError:
         return pd.Series(dtype=float)
 
@@ -57,18 +61,22 @@ def score_forecasts(load: pd.Series, nyiso_latest: pd.Series, folder=LIVE_FORECA
         if actual.isna().any():
             continue  # day not over yet, or NYISO hasn't posted all of it
         row = {"day": day, "hours": len(f), "actual_peak_mw": actual.max()}
-        for name, col in MODELS.items():
-            err = f[col] - actual
+        for name in SCORED:
+            err = f[name] - actual
             complete = err.notna().all()
             row[f"{name}_mape_pct"] = (err.abs() / actual).mean() * 100 if complete else float("nan")
             row[f"{name}_mae_mw"] = err.abs().mean() if complete else float("nan")
             row[f"{name}_bias_mw"] = err.mean() if complete else float("nan")
-            row[f"{name}_peak_mw"] = f[col].max()
+            row[f"{name}_peak_mw"] = f[name].max()
         rows.append(row)
 
     columns = ["day", "hours", "actual_peak_mw"] + [
-        f"{name}_{stat}" for name in MODELS for stat in ("mape_pct", "mae_mw", "bias_mw", "peak_mw")]
+        f"{name}_{stat}" for name in SCORED for stat in ("mape_pct", "mae_mw", "bias_mw", "peak_mw")]
     return pd.DataFrame(rows, columns=columns)
+
+
+def _mapes(row: pd.Series) -> str:
+    return ", ".join(f"{n} {row[f'{n}_mape_pct']:.2f}%" for n in SCORED if pd.notna(row[f"{n}_mape_pct"]))
 
 
 def print_score_summary(scores: pd.DataFrame) -> None:
@@ -76,14 +84,15 @@ def print_score_summary(scores: pd.DataFrame) -> None:
         print("No completed live forecasts to score yet.")
         return
     last = scores.iloc[-1]
-    print(f"Latest scored day {last['day']}: model {last['model_mape_pct']:.2f}% MAPE, "
-          f"NYISO {last['nyiso_mape_pct']:.2f}%")
+    print(f"Latest scored day {last['day']}, MAPE: {_mapes(last)}")
     for days in (7, 30):
         if days > 7 and len(scores) <= 7:
             break  # the 7-day line already covers every scored day
         recent = scores.tail(days)
-        print(f"  Last {len(recent)} scored days: model {recent['model_mape_pct'].mean():.2f}%, "
-              f"NYISO {recent['nyiso_mape_pct'].mean():.2f}% MAPE")
+        same = recent.dropna(subset=[f"{n}_mape_pct" for n in SCORED])
+        if len(same):
+            print(f"  Last {len(recent)} scored days, {len(same)} with every forecast: "
+                  f"{_mapes(same.select_dtypes('number').mean())}")
 
 
 def append_run(row: dict) -> None:
@@ -110,7 +119,7 @@ def run(refresh: bool = True) -> int:
         out, load = forecast_day(target, refresh=refresh)
         save(target, out, load, LIVE_FORECASTS)
         report(target, out)
-        warnings += [out.attrs["warning"]] if out.attrs["warning"] else []
+        warnings += out.attrs["warnings"]
         record["train_hours"] = out.attrs["train_hours"]
         record["load_through"] = f"{out.attrs['load_through'].tz_convert(config.LOCAL_TZ):%Y-%m-%d %H:%M %Z}"
         record["forecast_peak_mw"] = round(out["forecast_mw"].max())

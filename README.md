@@ -2,13 +2,12 @@
 
 **Live dashboard: [wny-load.ericrouin.com](https://wny-load.ericrouin.com)**
 
-Forecasting hourly electricity demand for **NYISO Zone A (West)**, the Buffalo region,
-one day ahead, and comparing the model honestly against simple baselines and NYISO's
-own published forecast. Six kinds of model, from linear regression to a
-[PyTorch transformer trained on a graphics card](#a-transformer), are compared on the same two
-years. The live forecast averages the best two, and beat NYISO's in a two-year test: 2.73% average
-error against 3.06%. A self-updating dashboard, hosted on a home server, publishes a forecast every
-day and tracks its accuracy over time.
+Which kind of model best forecasts hourly electricity demand for **NYISO Zone A (West)**, the
+Buffalo region, one day ahead? Six of them, from linear regression to a
+[PyTorch transformer trained on a graphics card](#a-transformer), forecast every day and are scored
+against each other, simple baselines and NYISO's own published forecast. A self-updating site,
+hosted on a home server, shows them side by side: on two years of past data, and live. The average
+of the best two beat NYISO's forecast in the two-year test: 2.73% average error against 3.06%.
 
 ## The problem
 
@@ -38,10 +37,11 @@ degree hours, 24-hour mean temperature.
 before that month's first forecast, then forecasts the whole month. Results are reported
 over the last 24 complete months on hours where every model has a forecast.
 
-**Live forecast.** The average of two models: LightGBM, retrained every morning, and a transformer,
-trained on a PC with a graphics card about twice a year and run on the server. If the transformer
-can't run, the forecast is LightGBM's alone, and the dashboard says so. Its likely range comes from
-the forecast's own errors over the last 60 days.
+**Live forecasts.** All six models forecast every day (`wnyload/lineup.py`). Five are retrained every
+morning. The transformer is trained on a PC with a graphics card about twice a year and only run on
+the server. The headline forecast is the average of LightGBM and the transformer, and its likely
+range comes from its own errors over the last 60 days. If a model can't run, the others carry on and
+the site says which one is missing.
 
 **Baselines**
 - *Seasonal naive:* the same hour one week earlier
@@ -50,7 +50,7 @@ the forecast's own errors over the last 60 days.
 ## Running it
 
 ```bash
-pip install -r requirements.txt torch
+pip install -r requirements-models.txt
 python -m wnyload.download        # NYISO load + forecasts + weather, cached in data/raw
 python -m wnyload.run_backtest    # features, walk-forward backtest, report and charts in reports/
 python -m wnyload.forecast        # forecast tomorrow, saved to reports/forecasts/
@@ -61,10 +61,9 @@ data before 9 AM the day before, so it can be checked against the actual load. T
 transformer is left out of days it has already trained on. `python -m wnyload.charts` redraws the backtest charts
 without re-running the backtest.
 
-The model comparison needs two more packages, XGBoost and PyTorch:
+The model comparison:
 
 ```bash
-pip install -r requirements-models.txt
 python -m experiments.model_comparison test     # about 10 minutes
 python -m experiments.model_comparison report
 python -m experiments.demand_drift test        # uses the predictions saved by the first command
@@ -78,6 +77,8 @@ experiment:
 python -m experiments.weather_sources download  # then: choose, test
 python -m experiments.transformer test          # about 30 minutes on a Radeon RX 7900 XT
 python -m experiments.transformer report
+python -m experiments.site_comparison test      # the other models, on the same weather: 5 minutes
+python -m experiments.site_comparison report    # the past-data numbers on the site
 ```
 
 ### Retraining the transformer
@@ -98,14 +99,14 @@ then pull and rebuild on the server.
 `python -m wnyload.daily` is the once-a-day job, meant to run shortly after 9 AM:
 
 1. downloads new NYISO data and weather (on a fresh machine, the whole history),
-2. forecasts tomorrow, with a likely range, into `reports/live/forecasts/`,
+2. forecasts tomorrow with every model, plus a likely range, into `reports/live/forecasts/`,
 3. scores every live forecast whose day is over against the actual load
-   (`reports/live/scores.csv`: MAPE, MAE and bias for the model and NYISO, per day),
-4. writes `reports/live/public/dashboard.json`, the file the dashboard reads,
+   (`reports/live/scores.csv`: MAPE, MAE and bias for each model and NYISO, per day),
+4. writes `reports/live/public/comparison.json`, the file the site reads,
 5. logs the run to `reports/live/runs.csv` and `reports/live/daily.log`.
 
 Days missed while the machine was off are scored on the next run. It exits with status 1
-if any step failed. If only the transformer failed, `runs.csv` says `warning` and why. Only this job writes to `reports/live/`, so those scores measure the
+if any step failed. If only some models failed, `runs.csv` says `warning` and why. Only this job writes to `reports/live/`, so those scores measure the
 real live accuracy, with weather forecasts rather than the historical weather the
 backtest uses.
 
@@ -129,9 +130,10 @@ Task Scheduler can't find plain `docker` when Docker Desktop is installed for on
 
 ### Dashboard
 
-`web/` is a React and TypeScript page (built with Vite, charts by Recharts) that shows the
-newest forecast, how the last finished day went, and the average error so far, all next to
-NYISO's forecast. There is no API or database: the page loads the one JSON file the daily job
+`web/` is a React and TypeScript page (built with Vite, charts by Recharts) that compares
+the models: a scoreboard, tomorrow's forecasts, how the last finished day went, and when each model
+does well (by month, hour, season and temperature). One row of buttons picks the models in every
+chart. There is no API or database: the page loads the one JSON file the daily job
 writes, so all a visitor can reach is static files.
 
 ```bash
@@ -155,11 +157,24 @@ need to be opened.
 Test on November 2024 to October 2026, 17,520 hours, with the weather forecasts available the day
 before:
 
-| Forecast | MAPE |
-|---|---|
-| Live forecast: LightGBM and transformer, averaged | **2.73%** |
-| NYISO day-ahead forecast | 3.06% |
-| Same hour last week | 7.89% |
+| Forecast | MAPE | Compared with NYISO (95% range) | Months better than NYISO |
+|---|---|---|---|
+| Average of LightGBM and the transformer | **2.73%** | −0.51 to −0.16 | 16 of 24 |
+| Transformer | 2.82% | −0.40 to −0.07 | 16 |
+| NYISO day-ahead forecast | 3.06% | | |
+| LightGBM | 3.26% | 0.00 to +0.40 | 7 |
+| XGBoost | 3.29% | +0.03 to +0.44 | 8 |
+| Linear regression | 3.57% | +0.31 to +0.72 | 5 |
+| Random forest | 3.87% | +0.59 to +1.03 | 5 |
+| Neural network (feed-forward) | 3.99% | +0.63 to +1.24 | 4 |
+| Same hour last week | 7.89% | +4.10 to +5.61 | 0 |
+
+NYISO is best in summer. The average of two leads in fall and winter, and ties with the transformer in
+spring. The order isn't fixed, either.
+From December 3 to 22, 2026, with every model trained on data through December 2, the average of two
+was still first (4.37%), but linear regression (4.43%) beat the transformer (4.85%), and NYISO was
+last (5.11%). Twenty days is short, and two of them had a sudden drop in demand that every forecast
+missed. That is why the site keeps a live score next to the past-data one.
 
 The rest of this section is how it got there. In short: a
 [calendar trend](#what-fixed-the-first-version-solar-or-just-time),
@@ -382,6 +397,7 @@ Full numbers: `reports/backtest_metrics.json`, `reports/backtest_monthly_mape.cs
 ten worst days in `reports/worst_days.csv`. The experiment's are in
 `reports/solar_experiment.csv`, and the model comparison's in `reports/model_comparison.csv`
 and `reports/model_tuning.csv`. The other experiments' are in
+`reports/site_comparison.json` (what the site shows),
 `reports/drift_*.csv`, `reports/weather_*.csv`, `reports/transformer_*.csv` and
 `reports/ranges_*.csv`.
 

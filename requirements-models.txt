@@ -1,4 +1,5 @@
-# Only for experiments/model_comparison.py; the live forecast doesn't need these.
+# Everything the live forecast needs with all its models. Without these two packages, it leaves out
+# the models that use them.
 -r requirements.txt
 xgboost>=3
 torch>=2.4

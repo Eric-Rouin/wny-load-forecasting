@@ -7,11 +7,11 @@ the neural network need scaled inputs and a stand-in for missing values.
   linear    ridge regression, one per hour of the day
   forest    random forest (scikit-learn)
   xgboost   gradient boosting
-  lightgbm  gradient boosting; the model the live site uses
+  lightgbm  gradient boosting
   neural    feed-forward neural network (PyTorch)
 
-XGBoost and PyTorch are only needed for this comparison (requirements-models.txt), so they are
-imported when used. PARAMS were chosen by experiments/model_comparison.py on months from
+XGBoost and PyTorch (requirements-models.txt) are imported when used, so the other models work
+without them. PARAMS were chosen by experiments/model_comparison.py on months from
 November 2022 to August 2024, before the test period.
 """
 from __future__ import annotations

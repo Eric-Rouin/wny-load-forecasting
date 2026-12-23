@@ -9,7 +9,7 @@ const dataFolder = process.env.DASHBOARD_DATA ?? path.resolve(import.meta.dirnam
 
 const serveData: Connect.NextHandleFunction = async (_req, res) => {
   try {
-    const body = await readFile(path.join(dataFolder, "dashboard.json"));
+    const body = await readFile(path.join(dataFolder, "comparison.json"));
     res.setHeader("Content-Type", "application/json");
     res.setHeader("Cache-Control", "no-cache");
     res.end(body);
@@ -21,8 +21,8 @@ const serveData: Connect.NextHandleFunction = async (_req, res) => {
 
 const dashboardData: Plugin = {
   name: "dashboard-data",
-  configureServer: (server) => void server.middlewares.use("/data/dashboard.json", serveData),
-  configurePreviewServer: (server) => void server.middlewares.use("/data/dashboard.json", serveData),
+  configureServer: (server) => void server.middlewares.use("/data/comparison.json", serveData),
+  configurePreviewServer: (server) => void server.middlewares.use("/data/comparison.json", serveData),
 };
 
 export default defineConfig({ plugins: [react(), dashboardData] });

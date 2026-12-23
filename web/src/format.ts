@@ -13,6 +13,9 @@ export const shortDay = dayFormat({ month: "short", day: "numeric" });
 export const longMonth = (month: string) =>
   dayFormat({ month: "long", year: "numeric" })(`${month}-01`);
 
+/** "2024-11" -> "Nov 2024" */
+export const shortMonth = (month: string) => dayFormat({ month: "short", year: "numeric" })(`${month}-01`);
+
 /** 17 -> "5 PM" */
 export const clock = (hour: number) => `${hour % 12 || 12} ${hour < 12 ? "AM" : "PM"}`;
 

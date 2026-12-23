@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from . import config
+from . import config, lineup
 
 DAYS = 60
 MIN_DAYS = 21
@@ -32,8 +32,9 @@ def past_errors(load: pd.Series, folder: Path) -> pd.Series:
         parts.append(replayed.set_axis(pd.to_datetime(replayed.index, utc=True)))
     for path in sorted(folder.glob("forecast_*.csv")):
         f = pd.read_csv(path, index_col="hour_utc")
-        if "transformer_mw" not in f or f["transformer_mw"].isna().any():
-            continue  # from LightGBM alone, whose errors are different
+        made_from = [f"{m}_mw" for m in lineup.IN_AVERAGE]
+        if not set(made_from) <= set(f) or f[made_from].isna().any(axis=None):
+            continue  # not the usual average, so its errors are different
         f.index = pd.to_datetime(f.index, utc=True)
         parts.append(load.reindex(f.index) - f["forecast_mw"])
     if not parts:

@@ -1,9 +1,0 @@
-{
-  "first_month": "2024-11",
-  "last_month": "2026-10",
-  "hours": 17520,
-  "model_error_pct": 2.73,
-  "nyiso_error_pct": 3.06,
-  "last_week_error_pct": 7.89,
-  "range_held_pct": 87
-}

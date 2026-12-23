@@ -1,13 +1,14 @@
 """python -m wnyload.forecast [--day YYYY-MM-DD]  -- forecast every hour of one day.
 
-The default target is tomorrow. The forecast is the average of two models:
-  LightGBM      retrained here on everything observed before the issue time (config.ISSUE_HOUR
-                local time on the day before the target)
+The default target is tomorrow. Every model in wnyload/lineup.py makes its own forecast:
   transformer   loaded from models/transformer.pt, trained now and then on a graphics card
                 (wnyload.train_transformer)
-If the transformer can't be used, the forecast is LightGBM's alone. That includes past days it
-has already trained on, so the same command can be pointed at a past day and checked fairly
-against what actually happened.
+  the others    retrained here on everything observed before the issue time (config.ISSUE_HOUR
+                local time on the day before the target)
+The headline forecast is the average of the two in lineup.IN_AVERAGE. A model that fails is left
+out, and if it was one of those two, the headline comes from the other. The transformer is also
+left out for past days it has already trained on, so the same command can be pointed at a past
+day and checked fairly against what actually happened.
 
 Weather for the target day comes from Open-Meteo's forecast API. For a past day the
 archive (reanalysis) is used where it exists, which makes that check a bit optimistic.
@@ -15,16 +16,18 @@ archive (reanalysis) is used where it exists, which makes that check a bit optim
 from __future__ import annotations
 
 import argparse
+import os
+import time
 from datetime import date, timedelta
 
 import pandas as pd
 
-from . import charts, config, data_nyiso, data_weather, ranges
-from .backtest import make_model
+from . import charts, config, data_nyiso, data_weather, lineup, models, ranges
 from .features import FEATURES, build_table
 
 FORECASTS = config.REPORTS / "forecasts"
 LIVE_FORECASTS = config.REPORTS / "live" / "forecasts"  # written only by wnyload.daily
+THREADS = max(1, (os.cpu_count() or 2) // 2)  # one per core on processors that count each core twice
 
 
 def issue_time(day: date) -> pd.Timestamp:
@@ -74,11 +77,18 @@ def transformer_forecast(table: pd.DataFrame, day: date) -> pd.Series:
     return out
 
 
+def headline(out: pd.DataFrame) -> pd.Series:
+    """The average of lineup.IN_AVERAGE, or of whichever models did run if neither of those did."""
+    ran = [m for m in lineup.MODELS if out[f"{m}_mw"].notna().all()]
+    chosen = [m for m in lineup.IN_AVERAGE if m in ran] or ran
+    return out[[f"{m}_mw" for m in chosen]].mean(axis=1)
+
+
 def forecast_day(day: date, refresh: bool = True) -> tuple[pd.DataFrame, pd.Series]:
     """Hourly forecast for `day`, plus the full actual-load series it was built from.
 
-    `out.attrs` records how many hours LightGBM trained on, the last load hour the models
-    could see, and any "warning" about something that didn't work.
+    `out.attrs` records how many hours the models trained on, the last load hour they could
+    see, and "warnings" about any that didn't work.
     """
     if refresh:
         refresh_data()
@@ -102,31 +112,35 @@ def forecast_day(day: date, refresh: bool = True) -> tuple[pd.DataFrame, pd.Seri
     ahead = pd.date_range(issue, hours[-1] + pd.Timedelta(hours=2), freq="h")
     table = build_table(known.reindex(known.index.union(ahead)), weather)
     train = table[table.index < issue].dropna(subset=["load_mw", "temperature_2m"])
-    model = make_model()
-    model.fit(train[FEATURES], train["load_mw"])
-
     out = pd.DataFrame(index=hours)
     out["forecast_mw"] = float("nan")  # keeps it the first column
-    out["lightgbm_mw"] = model.predict(table.loc[hours, FEATURES])
-    warning = ""
-    try:
-        out["transformer_mw"] = transformer_forecast(table, day)
-        out["forecast_mw"] = out[["lightgbm_mw", "transformer_mw"]].mean(axis=1)
-    except Exception as exc:  # whatever went wrong, a forecast from one model beats none
-        warning = f"transformer not used: {exc}"
-        print(f"Warning: {warning}")
-        out["transformer_mw"] = float("nan")
-        out["forecast_mw"] = out["lightgbm_mw"]
+    warnings = []
+    for name in lineup.MODELS:
+        started = time.perf_counter()
+        try:
+            if name == "transformer":
+                out[f"{name}_mw"] = transformer_forecast(table, day)
+            else:
+                model = models.make(name, threads=THREADS).fit(train[FEATURES], train["load_mw"])
+                out[f"{name}_mw"] = model.predict(table.loc[hours, FEATURES])
+            print(f"  {name}: {time.perf_counter() - started:.0f} s")
+        except Exception as exc:  # whatever went wrong, the other models still have a forecast
+            out[f"{name}_mw"] = float("nan")
+            warnings.append(f"{name} not used: {exc}")
+            print(f"Warning: {warnings[-1]}")
+    out["forecast_mw"] = headline(out)
+    if out["forecast_mw"].isna().any():
+        raise SystemExit("No model could make a forecast. " + "; ".join(warnings))
     out[list(ranges.EDGES)] = ranges.around(out["forecast_mw"], ranges.past_errors(load, LIVE_FORECASTS))
     try:
-        out["nyiso_forecast_mw"] = data_nyiso.load_nyiso_forecast(days_ahead=1).reindex(hours)
+        out["nyiso_forecast_mw"] = data_nyiso.load_nyiso_forecast(days_ahead=1, since=day).reindex(hours)
     except ValueError:
         out["nyiso_forecast_mw"] = float("nan")
     out["actual_mw"] = load.reindex(hours)
     out["temperature_f"] = weather.reindex(hours)["temperature_2m"] * 9 / 5 + 32
     out.attrs["train_hours"] = len(train)
     out.attrs["load_through"] = known.index.max()
-    out.attrs["warning"] = warning
+    out.attrs["warnings"] = warnings
     print(f"Trained on {len(train):,} hours observed before {issue.tz_convert(config.LOCAL_TZ):%Y-%m-%d %H:%M %Z}")
     return out, load
 
@@ -148,7 +162,8 @@ def report(day: date, out: pd.DataFrame) -> None:
           f"low {out['forecast_mw'].min():,.0f} MW, total {out['forecast_mw'].sum() / 1000:,.1f} GWh")
     shown = out.set_index(local.strftime("%H:%M")).round(0)
     print(shown.to_string(na_rep="-"))
-    for col, name in [("forecast_mw", "Model"), ("nyiso_forecast_mw", "NYISO")]:
+    for col, name in [("forecast_mw", "Headline forecast"), *((f"{m}_mw", m) for m in lineup.MODELS),
+                      ("nyiso_forecast_mw", "NYISO")]:
         both = out[["actual_mw", col]].dropna()
         if len(both):
             mape = ((both[col] - both["actual_mw"]).abs() / both["actual_mw"]).mean() * 100

@@ -21,16 +21,14 @@ experiments.weather_sources, whose saved tables and predictions it uses.
 """
 from __future__ import annotations
 
-import json
 import sys
 import time
 
 import pandas as pd
 
-from wnyload import config, dashboard_data, data_nyiso, ranges
+from wnyload import config, data_nyiso
 
 from .demand_drift import DEV_MONTHS, follow_recent_errors
-from .forecast_ranges import _recent_quantile
 from .model_comparison import TUNE_MONTHS, mape, range_of_difference
 from .solar_and_trend import CACHE, MONTHS
 from .weather_sources import FOLDER, TABLE_ACTUAL, TABLE_DAY_AHEAD, TABLE_ONE
@@ -58,7 +56,6 @@ CANDIDATES = {
     "quarter training, 3 days of context": ({"steps": 500, "context": 72}, 3),
 }
 WEATHER = {TABLE_ONE: "one service", TABLE_DAY_AHEAD: "six services", TABLE_ACTUAL: "actual weather"}
-LIVE_WEATHER = TABLE_DAY_AHEAD
 
 
 def _table(name: str) -> pd.DataFrame:
@@ -180,25 +177,6 @@ def report() -> None:
         print(f"\n{label} ({len(p):,} hours)\n{t.round(3).to_string()}")
     pd.concat(tables, names=["weather", "version"]).to_csv(config.REPORTS / "transformer_test.csv")
     chart(tables)
-    live_model(saved, actual)
-
-
-def live_model(saved: dict[str, pd.DataFrame], actual: pd.Series) -> None:
-    """The past-data numbers on the dashboard: the live forecast's recipe, with day-ahead weather."""
-    p = pd.DataFrame({"model": (saved["lightgbm"][LIVE_WEATHER] + saved["transformer"][LIVE_WEATHER]) / 2,
-                      "nyiso": data_nyiso.load_nyiso_forecast(1), "last_week": actual.shift(7 * 24)}).dropna()
-    y = actual.reindex(p.index)
-    mape = p.sub(y, axis=0).abs().div(y, axis=0).mean() * 100
-    error = y - p["model"]
-    low, high = (p["model"] + _recent_quantile(error, q, ranges.DAYS) for q in ranges.EDGES.values())
-    known = low.notna()
-    held = y[known].between(low[known], high[known]).mean() * 100
-    local = p.index.tz_convert(config.LOCAL_TZ)
-    out = {"first_month": f"{local[0]:%Y-%m}", "last_month": f"{local[-1]:%Y-%m}", "hours": len(p),
-           "model_error_pct": round(mape["model"], 2), "nyiso_error_pct": round(mape["nyiso"], 2),
-           "last_week_error_pct": round(mape["last_week"], 2), "range_held_pct": round(held)}
-    dashboard_data.BACKTEST.write_text(json.dumps(out, indent=2) + "\n", encoding="utf-8")
-    print(f"\nFor the dashboard: {out}")
 
 
 def chart(tables: dict[str, pd.DataFrame]) -> None:

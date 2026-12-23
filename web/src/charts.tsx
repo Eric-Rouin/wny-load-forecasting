@@ -1,14 +1,18 @@
 import type { ReactNode } from "react";
 import { Area, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import type { Hour, Score } from "./data";
-import { clock, mw, pct, shortDay } from "./format";
+import type { ByForecast, Hour } from "./data";
+import { clock, mw, pct } from "./format";
+import { color, FORECASTS, type Id } from "./models";
 
-// Each forecast keeps its color everywhere on the page.
-type Series = { key: string; name: string; color: string };
-const MODEL = { name: "This model", color: "var(--model)" };
-const RANGE = { name: "Likely range", color: "var(--model-range)", low: "low", high: "high" };
-const NYISO = { name: "NYISO", color: "var(--nyiso)" };
-const ACTUAL = { name: "Actual", color: "var(--ink)" };
+type Series = { key: string; name: string; color: string; note?: string };
+const RANGE = { name: "Likely range", color: "var(--average-range)", low: "low_mw", high: "high_mw" };
+const ACTUAL = { key: "actual_mw", name: "Actual", color: "var(--ink)" };
+
+const seriesOf = (ids: Id[], notes?: ByForecast): Series[] =>
+  ids.map((id) => {
+    const note = notes?.[id];
+    return { key: id, name: FORECASTS[id].name, color: color(id), note: typeof note === "number" ? pct(note) : undefined };
+  });
 
 const AXIS = { tickLine: false, tick: { fill: "var(--ink-2)", fontSize: 12 } } as const;
 
@@ -55,7 +59,7 @@ function TimeChart({ title, rows, series, ticks, yTicks, label, format, axisForm
       {title && <figcaption>{title}</figcaption>}
       <ul className="legend">
         {series.map((s) => (
-          <li key={s.key}><LineKey color={s.color} />{s.name}</li>
+          <li key={s.key}><LineKey color={s.color} />{s.name}{s.note && <strong>{s.note}</strong>}</li>
         ))}
         {band && <li><BandKey color={band.color} />{band.name}</li>}
       </ul>
@@ -141,20 +145,24 @@ function niceTicks(low: number, high: number, steps: number[]): number[] {
 }
 
 /** Hourly load for one day. The axis starts near the data, not at zero, so the lines can be told apart. */
-export function HourlyChart({ hours, withActual, caption }: { hours: Hour[]; withActual: boolean; caption: string }) {
-  const series = [
-    ...(withActual ? [{ key: "actual", ...ACTUAL }] : []),
-    { key: "model", ...MODEL },
-    { key: "nyiso", ...NYISO },
-  ];
-  const hasRange = hours.some((h) => typeof h.low === "number"); // days before ranges were added have none
-  const values = hours.flatMap((h) => [h.model, h.nyiso, withActual ? h.actual : null, h.low, h.high])
+export function HourlyChart({ hours, shown, withActual = false, notes, caption }: {
+  hours: Hour[];
+  shown: Id[];
+  withActual?: boolean;
+  notes?: ByForecast; // each forecast's error, to show beside its name
+  caption: string;
+}) {
+  const made = shown.filter((id) => hours.some((h) => typeof h.forecast_mw[id] === "number"));
+  const hasRange = made.includes("average") && hours.some((h) => h.low_mw !== null);
+  const values = hours
+    .flatMap((h) => [...made.map((id) => h.forecast_mw[id]), withActual ? h.actual_mw : null, ...(hasRange ? [h.low_mw, h.high_mw] : [])])
     .filter((v) => typeof v === "number");
+  if (!values.length) return <p className="empty">None of the chosen models made this forecast.</p>;
   return (
     <TimeChart
       title="Electricity use by hour, in megawatts (MW)"
-      rows={hours.map((h, i) => ({ ...h, i }))}
-      series={series}
+      rows={hours.map(({ forecast_mw, ...h }, i) => ({ ...h, ...forecast_mw, i }))}
+      series={[...(withActual ? [ACTUAL] : []), ...seriesOf(made, notes)]}
       ticks={hours.flatMap((h, i) => (h.hour % 6 === 0 ? [i] : []))}
       yTicks={niceTicks(Math.min(...values), Math.max(...values), [50, 100, 200, 250, 500])}
       label={(row) => clock(row.hour as number)}
@@ -168,21 +176,29 @@ export function HourlyChart({ hours, withActual, caption }: { hours: Hour[]; wit
   );
 }
 
-/** Average error of each scored day. */
-export function DailyErrorChart({ scores }: { scores: Score[] }) {
-  const values = scores.flatMap((s) => [s.model_error_pct, s.nyiso_error_pct]).filter((v) => v !== null);
-  const every = Math.max(1, Math.ceil(scores.length / 5));
+/** Average error of each chosen forecast, over days, months or hours of the day. */
+export function ErrorChart({ points, shown, title, caption, firstColumn, labels = 5 }: {
+  points: { label: string; error_pct: ByForecast }[];
+  shown: Id[];
+  title?: string;
+  caption: string;
+  firstColumn: string;
+  labels?: number; // about how many to write under the chart
+}) {
+  const values = points.flatMap((p) => shown.map((id) => p.error_pct[id])).filter((v) => typeof v === "number");
+  const every = Math.max(1, Math.ceil(points.length / labels));
   return (
     <TimeChart
-      rows={scores.map((s, i) => ({ ...s, i }))}
-      series={[{ key: "model_error_pct", ...MODEL }, { key: "nyiso_error_pct", ...NYISO }]}
-      ticks={scores.flatMap((_, i) => (i % every === 0 ? [i] : []))}
+      title={title}
+      rows={points.map((p, i) => ({ label: p.label, ...p.error_pct, i }))}
+      series={seriesOf(shown)}
+      ticks={points.flatMap((_, i) => (i % every === 0 ? [i] : []))}
       yTicks={niceTicks(0, Math.max(4, ...values), [1, 2, 5, 10, 20])}
-      label={(row) => shortDay(row.day as string)}
+      label={(row) => row.label as string}
       format={pct}
       axisFormat={(v) => `${v}%`}
-      caption="Average error for each finished day"
-      firstColumn="Day"
+      caption={caption}
+      firstColumn={firstColumn}
     />
   );
 }

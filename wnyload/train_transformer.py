@@ -21,10 +21,9 @@ from datetime import timedelta
 import pandas as pd
 import torch
 
-from . import config, data_nyiso, data_weather
-from .backtest import make_model
+from . import config, data_nyiso, data_weather, models
 from .features import FEATURES, build_table
-from .forecast import get_weather, issue_time, refresh_data
+from .forecast import THREADS, get_weather, issue_time, refresh_data
 from .transformer import PARAMS, Transformer
 
 CHECK_DAYS = 60
@@ -53,7 +52,7 @@ def main() -> None:
 
     fresh = Transformer(**PARAMS).fit(past).predict(then, days)
     rows = past.dropna(subset=["load_mw", "temperature_2m"])
-    lightgbm = make_model().fit(rows[FEATURES], rows["load_mw"])
+    lightgbm = models.make("lightgbm", threads=THREADS).fit(rows[FEATURES], rows["load_mw"])
     pred = pd.DataFrame({"LightGBM alone": lightgbm.predict(then.loc[fresh.index, FEATURES])}, index=fresh.index)
     pred["new recipe + LightGBM"] = (fresh + pred["LightGBM alone"]) / 2
     if config.TRANSFORMER.exists():

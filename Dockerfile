@@ -13,7 +13,8 @@ ENV PYTHONUNBUFFERED=1 \
 WORKDIR /app
 COPY requirements-lock.txt .
 RUN pip install --no-cache-dir -r requirements-lock.txt
-# PyTorch without graphics card support: here it only runs the transformer, which was trained elsewhere.
+# PyTorch without graphics card support: it trains the small neural network and runs the transformer,
+# which was trained elsewhere.
 COPY requirements-lock-torch.txt .
 RUN pip install --no-cache-dir -r requirements-lock-torch.txt
 COPY wnyload ./wnyload

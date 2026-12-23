@@ -109,9 +109,12 @@ def _zip_from_daily_files(dataset: str, month: date, end: date) -> bytes | None:
     return buf.getvalue() if found else None
 
 
-def _read_zip_csvs(dataset: str) -> list[tuple[str, pd.DataFrame]]:
+def _read_zip_csvs(dataset: str, since: date | None = None) -> list[tuple[str, pd.DataFrame]]:
+    """Every daily file in the saved monthly archives, or only the months from `since` on."""
     frames = []
     for path in sorted((config.DATA_RAW / dataset).glob("*.zip")):
+        if since and path.name[:6] < f"{since:%Y%m}":
+            continue
         with zipfile.ZipFile(path) as zf:
             for name in sorted(zf.namelist()):
                 if name.lower().endswith(".csv"):
@@ -149,14 +152,16 @@ def load_actuals() -> pd.Series:
     return s.groupby(level=0).mean()
 
 
-def load_nyiso_forecast(days_ahead: int = 1) -> pd.Series:
+def load_nyiso_forecast(days_ahead: int = 1, since: date | None = None) -> pd.Series:
     """NYISO's zone forecast issued `days_ahead` days before each target day.
 
     A file is posted the day before the first day it covers, so days_ahead=1 (the day-ahead
-    forecast) is the first day in each file.
+    forecast) is the first day in each file. `since` skips the months before that day, which
+    is much quicker when only recent forecasts are needed.
     """
     parts = []
-    for _, df in _read_zip_csvs("isolf"):
+    first_file = since and since - timedelta(days=days_ahead)
+    for _, df in _read_zip_csvs("isolf", first_file):
         col = next((c for c in df.columns if c.strip().lower() == config.ZONE_NAME_FORECAST.lower()), None)
         if col is None:
             continue
