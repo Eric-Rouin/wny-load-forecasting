@@ -2,7 +2,9 @@
 
 Datasets (all public, no account needed):
   palIntegrated  hourly integrated actual load by zone
-  isolf          NYISO's own load forecast (each daily file forecasts ~7 days ahead)
+  isolf          NYISO's own load forecast (each daily file covers 6 days). Files are named
+                 for the first day they forecast, not the day they are posted: the file
+                 dated D is normally posted around 7-8 AM on day D-1.
 
 Monthly archives live at  http://mis.nyiso.com/public/csv/<ds>/<YYYYMM01><ds>_csv.zip
 Recent daily files are also posted to NYISO's OASIS site, used as a fallback.
@@ -53,12 +55,17 @@ def download(dataset: str, start: str = config.START_DATE, end: date | None = No
     The last `refresh_months` months (counting the current one) are downloaded again every
     time; older months only if they are missing. Refreshing the previous month as well
     completes a month whose file was first saved part-way through it.
+
+    Forecast files are dated one day ahead, so for isolf this looks one day past `end`: on
+    the last day of a month, tomorrow's forecast is already in next month's archive.
     """
     end = end or config.local_today()
+    last = end + timedelta(days=1) if dataset == "isolf" else end
     out_dir = config.DATA_RAW / dataset
     out_dir.mkdir(parents=True, exist_ok=True)
-    months = list(_months(pd.Timestamp(start).date(), end))
-    recent = set(months[-refresh_months:]) if refresh_months > 0 else set()
+    months = list(_months(pd.Timestamp(start).date(), last))
+    started = [m for m in months if m <= end]
+    recent = set(started[-refresh_months:] + months[len(started):]) if refresh_months > 0 else set()
 
     for m in months:
         path = out_dir / f"{m:%Y%m}.zip"
@@ -66,7 +73,7 @@ def download(dataset: str, start: str = config.START_DATE, end: date | None = No
             continue
         content = _get(f"{MIS_BASE}/{dataset}/{m:%Y%m01}{dataset}_csv.zip")
         if content is None:
-            content = _zip_from_daily_files(dataset, m, end)
+            content = _zip_from_daily_files(dataset, m, last)
         if content is None:
             print(f"  {dataset} {m:%Y-%m}: not available")
             continue
@@ -136,14 +143,18 @@ def load_actuals() -> pd.Series:
 
 
 def load_nyiso_forecast(days_ahead: int = 1) -> pd.Series:
-    """NYISO's zone forecast issued `days_ahead` days before each target day."""
+    """NYISO's zone forecast issued `days_ahead` days before each target day.
+
+    A file is posted the day before the first day it covers, so days_ahead=1 (the day-ahead
+    forecast) is the first day in each file.
+    """
     parts = []
-    for name, df in _read_zip_csvs("isolf"):
-        issue_day = pd.Timestamp(name[:8]).date()
+    for _, df in _read_zip_csvs("isolf"):
         col = next((c for c in df.columns if c.strip().lower() == config.ZONE_NAME_FORECAST.lower()), None)
         if col is None:
             continue
         local = pd.to_datetime(df["Time Stamp"], format="mixed")
+        issue_day = local.dt.date.min() - timedelta(days=1)
         keep = local.dt.date == issue_day + timedelta(days=days_ahead)
         if not keep.any():
             continue

@@ -92,30 +92,32 @@ forecast:
 
 | Forecast | MAPE | MAE | RMSE |
 |---|---|---|---|
-| NYISO day-ahead forecast | **3.40%** | 57 MW | 74 MW |
+| NYISO day-ahead forecast | **3.05%** | 52 MW | 67 MW |
 | This model (LightGBM) | 3.87% | 64 MW | 87 MW |
 | Same hour last week | 7.95% | 135 MW | 185 MW |
 
 ![Forecast error by model](reports/figures/accuracy.png)
 
-The model cuts the naive baseline's error in half but does not yet beat NYISO. Overnight and
-in the evening it is as good as NYISO or slightly better; the whole gap comes from daylight
-hours.
+The model cuts the naive baseline's error in half but does not yet beat NYISO. It stays within
+about half a point of NYISO overnight and in the evening; roughly three quarters of the gap
+comes from the hours between 9 AM and 5 PM. The model did better than NYISO in 5 of the 24
+months, all between November and February.
 
 ![Forecast error by hour of day](reports/figures/error_by_hour.png)
 
 **Why: rooftop solar.** Solar panels behind customers' meters lower the load the grid sees
 on sunny days, and there are more of them every year. The model learns from past years, so
 it expects more midday load than there now is. Its midday (10 AM to 3 PM) bias grows over
-time and with sunshine, while NYISO's stays near zero:
+time and with sunshine, while NYISO's has stayed within about 20 MW since 2025 and is zero on
+average in full sun:
 
 | Midday hours | Model bias | NYISO bias |
 |---|---|---|
-| Second half of 2024 | −27 MW | −50 MW |
-| First half of 2026 | +78 MW | −4 MW |
-| Second half of 2026 | +130 MW | +4 MW |
-| Cloudy (under 100 W/m² of sunlight) | −25 MW | −59 MW |
-| Full sun (over 700 W/m²) | +121 MW | +16 MW |
+| Second half of 2024 | −27 MW | −57 MW |
+| First half of 2026 | +78 MW | −20 MW |
+| Second half of 2026 | +130 MW | −20 MW |
+| Cloudy (under 100 W/m² of sunlight) | −25 MW | −66 MW |
+| Full sun (over 700 W/m²) | +121 MW | 0 MW |
 
 The model's worst days are all sunny spring and summer days, when actual load dropped
 sharply around midday and the model expected a normal day:
@@ -138,9 +140,11 @@ ten worst days in `reports/worst_days.csv`.
   weather, but the live system must use weather *forecasts*, which have their own errors.
   Backtest accuracy is therefore somewhat optimistic; the live dashboard measures the
   real number.
-- **Issue time vs. NYISO.** NYISO updates its forecast several times a day. The comparison
-  uses the forecast file published on day D-1, which may have been issued at a different
-  hour than this model's 9 AM issue time.
+- **Issue time vs. NYISO.** The comparison uses the NYISO file whose first forecast day is D
+  (NYISO names files for that day, not the day they are posted). It is normally posted
+  around 7 to 8 AM on day D-1, shortly before this model's 9 AM issue time. On a handful of
+  backtest days (under 1%) the archived file is stamped early on day D itself, which slightly
+  favors NYISO.
 - **One weather point.** Zone A is large; Buffalo airport weather is a simplification.
 
 ## Roadmap
