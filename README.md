@@ -6,8 +6,9 @@ Forecasting hourly electricity demand for **NYISO Zone A (West)**, the Buffalo r
 one day ahead, and comparing the model honestly against simple baselines and NYISO's
 own published forecast. Six kinds of model, from linear regression to a
 [PyTorch transformer trained on a graphics card](#a-transformer), are compared on the same two
-years. A self-updating dashboard, hosted on a home server, publishes a forecast every day and tracks
-its accuracy over time.
+years. The live forecast averages the best two, and beat NYISO's in a two-year test: 2.73% average
+error against 3.06%. A self-updating dashboard, hosted on a home server, publishes a forecast every
+day and tracks its accuracy over time.
 
 ## The problem
 
@@ -26,7 +27,7 @@ had finished by then, so the backtest never sees information the model wouldn't 
 |---|---|---|
 | NYISO `palIntegrated` | Hourly actual load by zone | Target and lag features |
 | NYISO `isolf` | NYISO's own load forecast | Benchmark to beat |
-| Open-Meteo archive / forecast | Hourly Buffalo (KBUF) weather | Weather features |
+| Open-Meteo archive / forecast | Hourly Buffalo (KBUF) weather; forecasts are the average of six weather services | Weather features |
 
 **Features:** hour, day of week, season, holidays, years since 2018; load from the same hour 1 day (when
 known), 2 days and 7 days earlier, last observed load, mean load two days earlier;
@@ -37,6 +38,11 @@ degree hours, 24-hour mean temperature.
 before that month's first forecast, then forecasts the whole month. Results are reported
 over the last 24 complete months on hours where every model has a forecast.
 
+**Live forecast.** The average of two models: LightGBM, retrained every morning, and a transformer,
+trained on a PC with a graphics card about twice a year and run on the server. If the transformer
+can't run, the forecast is LightGBM's alone, and the dashboard says so. Its likely range comes from
+the forecast's own errors over the last 60 days.
+
 **Baselines**
 - *Seasonal naive:* the same hour one week earlier
 - *NYISO:* NYISO's day-ahead forecast for Zone A
@@ -44,15 +50,15 @@ over the last 24 complete months on hours where every model has a forecast.
 ## Running it
 
 ```bash
-pip install -r requirements.txt
+pip install -r requirements.txt torch
 python -m wnyload.download        # NYISO load + forecasts + weather, cached in data/raw
 python -m wnyload.run_backtest    # features, walk-forward backtest, report and charts in reports/
 python -m wnyload.forecast        # forecast tomorrow, saved to reports/forecasts/
 ```
 
-`python -m wnyload.forecast --day 2026-10-22` forecasts a past day exactly as it would have
-been forecast at the time (trained only on data before 9 AM the day before), so it can be
-checked against the actual load. `python -m wnyload.charts` redraws the backtest charts
+`python -m wnyload.forecast --day 2026-10-22` forecasts a past day with LightGBM trained only on
+data before 9 AM the day before, so it can be checked against the actual load. The saved
+transformer is left out of days it has already trained on. `python -m wnyload.charts` redraws the backtest charts
 without re-running the backtest.
 
 The model comparison needs two more packages, XGBoost and PyTorch:
@@ -74,19 +80,32 @@ python -m experiments.transformer test          # about 30 minutes on a Radeon R
 python -m experiments.transformer report
 ```
 
+### Retraining the transformer
+
+`models/transformer.pt` is in the repository, so nothing needs training to run the forecast. To
+make a new one, about twice a year, on a PC with a graphics card:
+
+```bash
+python -m wnyload.train_transformer             # about 4 minutes on a Radeon RX 7900 XT
+```
+
+It first replays the last 60 days with the weather forecasts of the time. If the new version does
+clearly worse than the current file, it saves nothing. Commit the two files it writes to `models/`,
+then pull and rebuild on the server.
+
 ### Daily job
 
 `python -m wnyload.daily` is the once-a-day job, meant to run shortly after 9 AM:
 
 1. downloads new NYISO data and weather (on a fresh machine, the whole history),
-2. forecasts tomorrow into `reports/live/forecasts/`,
+2. forecasts tomorrow, with a likely range, into `reports/live/forecasts/`,
 3. scores every live forecast whose day is over against the actual load
    (`reports/live/scores.csv`: MAPE, MAE and bias for the model and NYISO, per day),
 4. writes `reports/live/public/dashboard.json`, the file the dashboard reads,
 5. logs the run to `reports/live/runs.csv` and `reports/live/daily.log`.
 
 Days missed while the machine was off are scored on the next run. It exits with status 1
-if any step failed. Only this job writes to `reports/live/`, so those scores measure the
+if any step failed. If only the transformer failed, `runs.csv` says `warning` and why. Only this job writes to `reports/live/`, so those scores measure the
 real live accuracy, with weather forecasts rather than the historical weather the
 backtest uses.
 
@@ -101,7 +120,7 @@ docker compose run --rm daily
 
 `data/` and `reports/` are mounted from the host, so downloaded data and the live
 forecast history survive rebuilds. The image installs the exact package versions in
-`requirements-lock.txt`. After `git pull`, run `docker compose build daily` again.
+`requirements-lock.txt` and `requirements-lock-torch.txt`, and includes the trained transformer. After `git pull`, run `docker compose build daily` again.
 
 To run it every morning on Windows, create a Task Scheduler task that runs at 9:30 AM
 with arguments `compose run --rm daily` and *Start in* set to this folder. For the program,
@@ -133,21 +152,33 @@ need to be opened.
 
 ## Results
 
-Walk-forward backtest, November 2024 to October 2026, 17,520 hours where every model has a
-forecast:
+Test on November 2024 to October 2026, 17,520 hours, with the weather forecasts available the day
+before:
+
+| Forecast | MAPE |
+|---|---|
+| Live forecast: LightGBM and transformer, averaged | **2.73%** |
+| NYISO day-ahead forecast | 3.06% |
+| Same hour last week | 7.89% |
+
+The rest of this section is how it got there. In short: a
+[calendar trend](#what-fixed-the-first-version-solar-or-just-time),
+[six weather services instead of one](#better-weather-forecasts) and a [transformer](#a-transformer).
+
+### LightGBM alone
+
+With the weather that actually happened:
 
 | Forecast | MAPE | MAE | RMSE |
 |---|---|---|---|
 | NYISO day-ahead forecast | **3.06%** | 52 MW | 67 MW |
-| This model (LightGBM) | 3.14% | 53 MW | 70 MW |
+| LightGBM | 3.14% | 53 MW | 70 MW |
 | Same hour last week | 7.89% | 134 MW | 183 MW |
 
 ![Forecast error by model](reports/figures/accuracy.png)
 
-The model comes within a tenth of a point of NYISO, and did better in 10 of the 24 months.
-This backtest gives it the weather that actually happened, though. With weather forecasts
-from the day before, which is all the live job has, its error is **3.49%** (see below), so
-NYISO is still ahead.
+LightGBM comes within a tenth of a point of NYISO, and did better in 10 of the 24 months. With one
+service's weather forecasts from the day before, though, its error is **3.49%** (see below).
 
 ### What fixed the first version: solar, or just time?
 
@@ -200,7 +231,7 @@ settings on months from before the test period, then ran the test once:
 
 | Model | Tuning months (2022 to 2024) | Test, day-ahead weather | Test, actual weather | Time to train |
 |---|---|---|---|---|
-| LightGBM (live model) | 2.66% | 3.49% | **3.14%** | 4 s |
+| LightGBM | 2.66% | 3.49% | **3.14%** | 4 s |
 | XGBoost | 2.67% | 3.49% | 3.18% | 12 s |
 | Linear regression (ridge, one per hour) | 3.47% | 3.82% | 3.51% | under 1 s |
 | Random forest | 3.05% | 4.12% | 3.96% | 7 s |
@@ -251,18 +282,18 @@ the average's error is below NYISO's published 3.06%, but that is a tie (95% ran
 difference −0.29 to +0.08), and NYISO's forecast would gain from the same correction. With
 day-ahead weather, NYISO is still ahead.
 
-The live model doesn't use this yet. It retrains every day, which already does part of the
-same job: in a separate run with weekly instead of monthly retraining, the correction improved
-LightGBM by only 0.06 to 0.07 points, which could be chance. One more caution: the test results
+The live forecast doesn't use this. It made the transformer below worse, and LightGBM retrains every
+day, which already does part of the same job: in a separate run with weekly instead of monthly
+retraining, the correction improved LightGBM by only 0.06 to 0.07 points, which could be chance. One more caution: the test results
 without the correction were already known when I looked for a fix, though its settings were
 chosen without them.
 
 ### Better weather forecasts
 
-Weather forecast errors cost the live model 0.35 points (3.49% against 3.14%). So I tested
+Weather forecast errors cost LightGBM 0.35 points (3.49% against 3.14%). So I tested
 better weather input (`experiments/weather_sources.py`), choosing on months before the test:
 
-- **Averaging several weather services was the biggest gain.** The live job uses one forecast,
+- **Averaging several weather services was the biggest gain.** The live job used to have one forecast,
   for Buffalo the US GFS model. On the 2024 months before the test, its day-ahead temperature
   was off by 1.5 °C on average, against 1.0 °C for the European ECMWF model. Averaging six
   services cut the load error on those months from 3.03% to 2.73%, more than any one service.
@@ -277,7 +308,7 @@ difference −0.20 to +0.16):
 
 ![How each step closed the gap to NYISO](reports/figures/progress.png)
 
-The live job still uses one service and none of the last three steps. And the newest weeks are
+The live job now uses the six services. The newest weeks are
 a reminder that a two-year average hides hard stretches: from November 1 to December 22, 2026,
 which played no part in any choice, six services again beat one (4.82% against 4.96%), but
 NYISO's error was 3.89%.
@@ -302,8 +333,7 @@ once. Each hour also comes with the load 2 and 7 days before it. Loads are given
 
 - **It is the first model here to clearly beat NYISO.** With day-ahead weather, the average of the
   transformer and LightGBM is 0.33 points better (95% range 0.16 to 0.51), and better in 16 of
-  the 24 months. With weather from one service, as the live job has now, the two are level (3.00%
-  against 3.06%).
+  the 24 months. With weather from one service, the two are level (3.00% against 3.06%).
 - **Less history worked better.** Three days of context beat one and two weeks, and longer training
   or a wider network didn't help. With only a few years of data, a bigger model learns the past
   too closely.
@@ -318,8 +348,14 @@ week's average came from seeing the first neural network fail in the test. And o
 weeks, which played no part in any choice, it is only level with NYISO, though well ahead of
 LightGBM.
 
-The live job doesn't use it yet. The home server has no graphics card, so retraining there would
-have to run on its processor.
+**It doesn't need frequent retraining.** I trained it once, at five different points in the test
+period, and kept using each version (`python -m experiments.transformer aging`). Averaged with a
+LightGBM that is still retrained monthly, a transformer 10 to 12 months old scored 2.78%, against
+2.73% with one retrained every month. So it can be trained now and then on a PC with a graphics
+card, while the home server, which has none, only runs it.
+
+**A weak spot is Christmas Eve.** No feature marks it as a half-holiday, and the average forecast ran
+83 MW too high in 2024 and 129 MW too high in 2025.
 
 ### How sure is the forecast?
 
@@ -337,6 +373,11 @@ the time (`experiments/forecast_ranges.py`):
   too narrow. By month, the 90% range held between 71% (June 2025) and 97% (October 2026) of the
   time. It was weakest in summer and winter, and held 81% of the time above 25 °C.
 
+Those tests used LightGBM. Around the live forecast, the average of two models, the same 90% range
+held 87% of the time and is narrower: 187 MW wide on average, against 218 MW. Until the live job
+has 60 days of errors of its own, the rest come from replaying recent days
+(`models/replayed_errors.csv`).
+
 Full numbers: `reports/backtest_metrics.json`, `reports/backtest_monthly_mape.csv` and the
 ten worst days in `reports/worst_days.csv`. The experiment's are in
 `reports/solar_experiment.csv`, and the model comparison's in `reports/model_comparison.csv`
@@ -346,12 +387,8 @@ and `reports/model_tuning.csv`. The other experiments' are in
 
 ## Known limitations
 
-- **Weather forecast vs. actual weather.** The backtest uses historical (reanalysis)
-  weather, but the live system must use weather *forecasts*, which have their own errors.
-  Backtest accuracy is therefore optimistic: 3.14%, against 3.49% with archived day-ahead
-  weather forecasts. That second figure leans the other way, because most of those forecasts
-  are a few hours older than the ones the live job gets. The live dashboard measures the real
-  number.
+- **Archived weather forecasts.** The headline test uses archived day-ahead weather forecasts, most of
+  them a few hours older than the ones the live job gets. The live dashboard measures the real number.
 - **Issue time vs. NYISO.** The comparison uses the NYISO file whose first forecast day is D
   (NYISO names files for that day, not the day they are posted). It is normally posted
   around 7 to 8 AM on day D-1, shortly before this model's 9 AM issue time. On a handful of
@@ -364,8 +401,8 @@ and `reports/model_tuning.csv`. The other experiments' are in
 
 1. ~~First backtest and error analysis~~ (done; see Results)
 2. Feature and model improvements: ~~account for growing rooftop solar~~ (done; see Results),
-   ~~better weather input~~ (tested; see Results). Next: use six weather services, the
-   transformer and forecast ranges in the live job and on the dashboard
+   ~~better weather input~~, ~~a transformer and forecast ranges in the live job~~ (done). Next: tell
+   the models about Christmas Eve
 3. ~~Daily job: fetch data, forecast tomorrow, score yesterday~~ (done: `wnyload.daily`,
    in Docker, scheduled on a home server)
 4. ~~Compare kinds of model, help them follow changes in demand, and try a transformer~~ (done;

@@ -17,8 +17,7 @@ import pandas as pd
 from . import config
 
 PUBLIC = config.REPORTS / "live" / "public"
-BACKTEST_METRICS = config.REPORTS / "backtest_metrics.json"
-BACKTEST_MONTHS = config.REPORTS / "backtest_monthly_mape.csv"
+BACKTEST = config.REPORTS / "live_model_backtest.json"  # written by experiments.transformer report
 
 
 def forecast_day_of(path: Path) -> date:
@@ -35,6 +34,9 @@ def read_forecast(path: Path, load: pd.Series, nyiso_latest: pd.Series) -> pd.Da
     f.index = pd.to_datetime(f.index, utc=True)
     f["nyiso_forecast_mw"] = f["nyiso_forecast_mw"].fillna(nyiso_latest.reindex(f.index))
     f["actual_mw"] = load.reindex(f.index)
+    for col in ("transformer_mw", "low_mw", "high_mw"):  # forecasts from before the upgrade lack these
+        if col not in f:
+            f[col] = float("nan")
     return f
 
 
@@ -54,34 +56,27 @@ def _hours(f: pd.DataFrame) -> list[dict]:
             "nyiso": _number(row.nyiso_forecast_mw),
             "actual": _number(row.actual_mw),
             "temp_f": _number(row.temperature_f),
+            "low": _number(row.low_mw),
+            "high": _number(row.high_mw),
         }
         for t, row in zip(local, f.itertuples())
     ]
 
 
 def _backtest() -> dict | None:
-    if not (BACKTEST_METRICS.exists() and BACKTEST_MONTHS.exists()):
-        return None
-    metrics = json.loads(BACKTEST_METRICS.read_text(encoding="utf-8"))
-    months = pd.read_csv(BACKTEST_MONTHS, index_col=0).index
-    return {
-        "first_month": months[0],
-        "last_month": months[-1],
-        "hours": metrics["gbm"]["hours"],
-        "model_error_pct": _number(metrics["gbm"]["MAPE_pct"], 2),
-        "nyiso_error_pct": _number(metrics["nyiso"]["MAPE_pct"], 2),
-        "last_week_error_pct": _number(metrics["seasonal_naive"]["MAPE_pct"], 2),
-    }
+    """The live model's score on past data, with day-ahead weather forecasts."""
+    return json.loads(BACKTEST.read_text(encoding="utf-8")) if BACKTEST.exists() else None
 
 
 def build(folder: Path, load: pd.Series, nyiso_latest: pd.Series, scores: pd.DataFrame,
           run_at: str, ok: bool) -> dict:
     """Everything the page shows. Missing values become null, never NaN."""
     paths = sorted(folder.glob("forecast_*.csv"))
+    frames = {str(forecast_day_of(p)): read_forecast(p, load, nyiso_latest) for p in paths}
     latest = None
-    if paths:
-        latest = {"day": str(forecast_day_of(paths[-1])),
-                  "hours": _hours(read_forecast(paths[-1], load, nyiso_latest))}
+    if frames:
+        day, f = list(frames.items())[-1]
+        latest = {"day": day, "hours": _hours(f), "both_models": bool(f["transformer_mw"].notna().all())}
 
     scored = [
         {
@@ -95,8 +90,7 @@ def build(folder: Path, load: pd.Series, nyiso_latest: pd.Series, scores: pd.Dat
     ]
     last_scored = None
     if scored:
-        path = folder / f"forecast_{scored[-1]['day']}.csv"
-        last_scored = {**scored[-1], "hours": _hours(read_forecast(path, load, nyiso_latest))}
+        last_scored = {**scored[-1], "hours": _hours(frames[scored[-1]["day"]])}
 
     # Average only days where both forecasts have a score, so the two are comparable.
     both = scores.dropna(subset=["model_mape_pct", "nyiso_mape_pct"])
@@ -109,7 +103,11 @@ def build(folder: Path, load: pd.Series, nyiso_latest: pd.Series, scores: pd.Dat
             "model_wins": int((both["model_mape_pct"] < both["nyiso_mape_pct"]).sum()),
         }
 
-    return {"run_at": run_at, "ok": ok, "forecast": latest, "last_scored": last_scored,
+    # The transformer joined LightGBM on this day. Earlier forecasts stay in the averages.
+    upgraded = next((day for day, f in frames.items() if f["transformer_mw"].notna().all()), None)
+    before = sum(s["day"] < upgraded for s in scored) if upgraded else 0
+
+    return {"run_at": run_at, "ok": ok, "upgraded": upgraded if before else None, "forecast": latest, "last_scored": last_scored,
             "scores": scored, "average": average, "backtest": _backtest()}
 
 

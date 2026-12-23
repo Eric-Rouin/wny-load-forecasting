@@ -6,6 +6,8 @@ export type Hour = {
   nyiso: number | null;
   actual: number | null;
   temp_f: number | null;
+  low: number | null; // the likely range around the model's forecast
+  high: number | null;
 };
 
 export type Score = {
@@ -19,7 +21,8 @@ export type Score = {
 export type Dashboard = {
   run_at: string;
   ok: boolean;
-  forecast: { day: string; hours: Hour[] } | null;
+  upgraded: string | null; // first day forecast by both models, if earlier days are in the averages
+  forecast: { day: string; hours: Hour[]; both_models: boolean } | null;
   last_scored: (Score & { hours: Hour[] }) | null;
   scores: Score[];
   average: { days: number; model_error_pct: number; nyiso_error_pct: number; model_wins: number } | null;
@@ -30,6 +33,7 @@ export type Dashboard = {
     model_error_pct: number;
     nyiso_error_pct: number;
     last_week_error_pct: number;
+    range_held_pct: number;
   } | null;
 };
 

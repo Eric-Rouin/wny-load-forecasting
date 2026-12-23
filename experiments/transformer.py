@@ -1,4 +1,4 @@
-"""python -m experiments.transformer tune|confirm|test|report  -- does a transformer forecast better?
+"""python -m experiments.transformer tune|confirm|test|report|aging  -- does a transformer forecast better?
 
 The model is wnyload/transformer.py. It trains on a graphics card, on the same months and with
 the same cut-off as the other models, but sees more: every hour of the last week or two, where
@@ -13,20 +13,24 @@ the others get a few chosen past loads.
   test    runs it once through the 24-month walk-forward test, with day-ahead weather from one
           service and from six, and with the weather that happened.
   report  compares the saved test predictions with LightGBM, the neural network and NYISO.
+  aging   trains it once and keeps using it for a year or two, from five starting months, to see
+          how often it needs retraining. Compares with the monthly retraining in the test.
 
 Run it in the environment from requirements-gpu.txt, after experiments.model_comparison and
 experiments.weather_sources, whose saved tables and predictions it uses.
 """
 from __future__ import annotations
 
+import json
 import sys
 import time
 
 import pandas as pd
 
-from wnyload import config, data_nyiso
+from wnyload import config, dashboard_data, data_nyiso, ranges
 
 from .demand_drift import DEV_MONTHS, follow_recent_errors
+from .forecast_ranges import _recent_quantile
 from .model_comparison import TUNE_MONTHS, mape, range_of_difference
 from .solar_and_trend import CACHE, MONTHS
 from .weather_sources import FOLDER, TABLE_ACTUAL, TABLE_DAY_AHEAD, TABLE_ONE
@@ -54,6 +58,7 @@ CANDIDATES = {
     "quarter training, 3 days of context": ({"steps": 500, "context": 72}, 3),
 }
 WEATHER = {TABLE_ONE: "one service", TABLE_DAY_AHEAD: "six services", TABLE_ACTUAL: "actual weather"}
+LIVE_WEATHER = TABLE_DAY_AHEAD
 
 
 def _table(name: str) -> pd.DataFrame:
@@ -175,6 +180,25 @@ def report() -> None:
         print(f"\n{label} ({len(p):,} hours)\n{t.round(3).to_string()}")
     pd.concat(tables, names=["weather", "version"]).to_csv(config.REPORTS / "transformer_test.csv")
     chart(tables)
+    live_model(saved, actual)
+
+
+def live_model(saved: dict[str, pd.DataFrame], actual: pd.Series) -> None:
+    """The past-data numbers on the dashboard: the live forecast's recipe, with day-ahead weather."""
+    p = pd.DataFrame({"model": (saved["lightgbm"][LIVE_WEATHER] + saved["transformer"][LIVE_WEATHER]) / 2,
+                      "nyiso": data_nyiso.load_nyiso_forecast(1), "last_week": actual.shift(7 * 24)}).dropna()
+    y = actual.reindex(p.index)
+    mape = p.sub(y, axis=0).abs().div(y, axis=0).mean() * 100
+    error = y - p["model"]
+    low, high = (p["model"] + _recent_quantile(error, q, ranges.DAYS) for q in ranges.EDGES.values())
+    known = low.notna()
+    held = y[known].between(low[known], high[known]).mean() * 100
+    local = p.index.tz_convert(config.LOCAL_TZ)
+    out = {"first_month": f"{local[0]:%Y-%m}", "last_month": f"{local[-1]:%Y-%m}", "hours": len(p),
+           "model_error_pct": round(mape["model"], 2), "nyiso_error_pct": round(mape["nyiso"], 2),
+           "last_week_error_pct": round(mape["last_week"], 2), "range_held_pct": round(held)}
+    dashboard_data.BACKTEST.write_text(json.dumps(out, indent=2) + "\n", encoding="utf-8")
+    print(f"\nFor the dashboard: {out}")
 
 
 def chart(tables: dict[str, pd.DataFrame]) -> None:
@@ -207,6 +231,45 @@ def chart(tables: dict[str, pd.DataFrame]) -> None:
     charts._save(fig, "transformer.png")
 
 
+def aging() -> None:
+    from wnyload.transformer import PARAMS, Transformer
+
+    path = FOLDER / "aging_transformer.parquet"
+    if not path.exists():
+        history, live = _table(TABLE_ACTUAL), _table(TABLE_DAY_AHEAD)
+        parts = []
+        for first in MONTHS[[0, 3, 6, 9, 12]]:
+            days = pd.date_range(first.start_time, MONTHS[-1].end_time.normalize())
+            start = days[0].tz_localize(config.LOCAL_TZ)
+            model = Transformer(**PARAMS).fit(history[history.index < start - pd.Timedelta(days=1)])
+            parts.append(model.predict(live, days).to_frame("aged").assign(trained=str(first)))
+            print(f"trained for {first}", flush=True)
+        pd.concat(parts).to_parquet(path)
+
+    d = pd.read_parquet(path)
+    actual = data_nyiso.load_actuals()
+    for name in ("transformer", "lightgbm"):
+        d[name] = pd.read_parquet(FOLDER / f"test_{name}.parquet")[TABLE_DAY_AHEAD].reindex(d.index)
+    d["nyiso"] = data_nyiso.load_nyiso_forecast(1).reindex(d.index)
+    d["actual"] = actual.reindex(d.index)
+    d = d.dropna()
+    month = d.index.tz_convert(config.LOCAL_TZ).tz_localize(None).to_period("M")
+    d["age"] = month.year * 12 + month.month - [p.year * 12 + p.month for p in pd.PeriodIndex(d["trained"], freq="M")]
+    versions = {"aged": d["aged"], "monthly": d["transformer"], "aged + lightgbm": (d["aged"] + d["lightgbm"]) / 2,
+                "monthly + lightgbm": (d["transformer"] + d["lightgbm"]) / 2, "nyiso": d["nyiso"]}
+    ape = pd.DataFrame({k: ((v - d["actual"]).abs() / d["actual"] * 100).to_numpy() for k, v in versions.items()})
+    ape["bias_aged_mw"] = (d["aged"] - d["actual"]).to_numpy()
+    ape["age"] = pd.cut(d["age"], [-1, 0, 2, 5, 8, 11, 17, 23],
+                        labels=["first month", "months 2-3", "4-6", "7-9", "10-12", "13-18", "19-24"]).to_numpy()
+    ape["trained"] = d["trained"].to_numpy()
+    table = ape.drop(columns="trained").groupby("age", observed=True, sort=False).mean()
+    table["models"] = ape.groupby("age", observed=True, sort=False)["trained"].nunique()
+    table.round(3).to_csv(config.REPORTS / "transformer_aging.csv")
+    print(table.round(2).to_string())
+    year = (d["age"] < 12).to_numpy()
+    print("\nfirst 12 months, by model\n", ape[year].drop(columns="age").groupby("trained").mean().round(2).to_string())
+
+
 if __name__ == "__main__":
     command, names = (sys.argv[1] if len(sys.argv) > 1 else ""), sys.argv[2:]
     if command == "tune":
@@ -217,5 +280,7 @@ if __name__ == "__main__":
         test()
     elif command == "report":
         report()
+    elif command == "aging":
+        aging()
     else:
         raise SystemExit(__doc__)

@@ -43,7 +43,7 @@ export function App() {
 
 function Forecast({ data }: { data: Dashboard }) {
   if (!data.forecast) return null;
-  const { day, hours } = data.forecast;
+  const { day, hours, both_models: bothModels } = data.forecast;
   const when = relativeDay(day);
   const ours = peak(hours, "model");
   const theirs = peak(hours, "nyiso");
@@ -60,6 +60,9 @@ function Forecast({ data }: { data: Dashboard }) {
             ? "There’s no newer forecast yet. The computer that makes it may be offline."
             : "The latest update hit a problem, so some numbers may be out of date."}
         </p>
+      )}
+      {bothModels === false && (
+        <p className="notice">One of the two models couldn’t run, so this forecast comes from the other one alone.</p>
       )}
       <div className="figures">
         {ours && (
@@ -79,6 +82,13 @@ function Forecast({ data }: { data: Dashboard }) {
         )}
       </div>
       <HourlyChart hours={hours} withActual={false} caption={`Forecast electricity use on ${longDay(day)}, in megawatts`} />
+      {hours.some((h) => typeof h.low === "number") && (
+        <p className="small after-chart">
+          The shaded range shows where the actual load is likely to land. It comes from how far off recent forecasts were
+          at the same time of day, and aims to be right 90% of the time.
+          {data.backtest?.range_held_pct && ` On past data, it was right ${data.backtest.range_held_pct}% of the time.`}
+        </p>
+      )}
     </section>
   );
 }
@@ -150,9 +160,9 @@ function Accuracy({ data }: { data: Dashboard }) {
       </div>
       {backtest && (
         <p className="small">
-          The past-data test covers {backtest.hours.toLocaleString("en-US")} hours. The model was trained only on earlier
-          data, but it was given the weather that actually happened. Live forecasts have to rely on weather
-          forecasts, so the live number is the fairer test.
+          The past-data test covers {backtest.hours.toLocaleString("en-US")} hours. As in a live forecast, the model
+          was trained only on earlier data and given weather forecasts from the day before.
+          {data.upgraded && ` The live number includes days before ${longDay(data.upgraded)}, when a simpler version of the model was running.`}
         </p>
       )}
       {recent.length > 1 && (
@@ -174,12 +184,17 @@ function About() {
         it. This project makes that forecast for NYISO’s West zone, which includes Buffalo and Niagara Falls.
       </p>
       <p>
-        At 9:30 each morning, a small home server downloads the latest electricity and weather data, retrains
-        a LightGBM model on every hour since 2018, and forecasts the next day. The model looks at recent
-        demand, the time of day and year, holidays, and the weather forecast.
+        At 9:30 each morning, a small home server downloads the latest electricity data and the forecasts of six
+        weather services, and forecasts the next day. The result is the average of two models. Both look at
+        recent demand, the time of day and year, holidays, and the weather.
       </p>
       <p>
-        Its biggest weakness is the middle of the day, especially in warm weather. Rooftop solar panels lower
+        The first is LightGBM, which combines many small decision trees and is retrained every morning on every hour
+        since 2018. The second is a small transformer, the kind of neural network behind today’s AI chatbots. It
+        reads the last three days hour by hour, and was trained on a graphics card.
+      </p>
+      <p>
+        The hardest hours are in the middle of the day, especially in warm weather. Rooftop solar panels lower
         the demand the grid sees when the sun is out, and there are more of them every year, so the past is
         only a partial guide.
       </p>

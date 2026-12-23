@@ -13,10 +13,13 @@ It forecasts all 40 hours at once: from 9 AM on day D-1 to the end of day D, on 
 to the average of the last 7 days before the issue time, so the model follows the level of
 demand without having to learn it.
 
-Needs PyTorch and, in practice, a graphics card (requirements-gpu.txt). Settings were chosen
-by experiments/transformer.py on months before the test period.
+Training needs, in practice, a graphics card (requirements-gpu.txt); forecasting takes under a
+second on any processor. Settings were chosen by experiments/transformer.py on months before
+the test period. wnyload/train_transformer.py makes the file the live job uses.
 """
 from __future__ import annotations
+
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -33,6 +36,9 @@ CATEGORIES = {"hour": 24, "dow": 7}
 NUMERIC = [f for f in FEATURES if f not in ("hour", "dow", "month") and not f.startswith("load_")]
 
 PARAMS: dict = {"context": 72, "width": 128, "layers": 3, "dropout": 0.1, "steps": 2000, "starts": 3}
+
+
+FORMAT = 1  # raise when a saved file from an older version would no longer fit the code
 
 
 def issue_times(days: pd.DatetimeIndex) -> pd.DatetimeIndex:
@@ -169,3 +175,28 @@ class Transformer:
             wanted = day.to_numpy()[rows] == days.to_numpy()[i:i + 64, None]
             out.append(pd.Series(pred.cpu().numpy()[wanted].astype(float) * self.scale, table.index[rows[wanted]]))
         return pd.concat(out)
+
+    def save(self, path: Path, trained_through: pd.Timestamp) -> None:
+        """Everything `load` needs to forecast, on any machine: no training data is included."""
+        path.parent.mkdir(parents=True, exist_ok=True)
+        torch.save({
+            "format": FORMAT, "features": NUMERIC, "trained_through": trained_through.isoformat(),
+            "params": {"context": self.context, "width": self.width, "layers": self.layers,
+                       "dropout": self.dropout, "steps": self.steps, "starts": self.starts},
+            "mean": torch.tensor(self.mean), "std": torch.tensor(self.std), "scale": self.scale,
+            "nets": [{k: v.cpu() for k, v in net.state_dict().items()} for net in self.nets]}, path)
+
+    @classmethod
+    def load(cls, path: Path, device: str = "cpu") -> "Transformer":
+        saved = torch.load(path, map_location=device, weights_only=True)
+        if saved["format"] != FORMAT or saved["features"] != NUMERIC:
+            raise ValueError(f"{path.name} was trained with a different version of the code; train it again")
+        model = cls(**saved["params"], device=device)
+        model.mean, model.std, model.scale = saved["mean"].cpu().numpy(), saved["std"].cpu().numpy(), saved["scale"]
+        model.trained_through = pd.Timestamp(saved["trained_through"])
+        model.nets = []
+        for weights in saved["nets"]:
+            net = Net(len(NUMERIC) + 6, model.context, model.width, model.layers, model.dropout)
+            net.load_state_dict(weights)
+            model.nets.append(net.to(device).eval())
+        return model

@@ -1,0 +1,14 @@
+# PyTorch for processors only, for the Docker image, on top of requirements-lock.txt. The usual
+# Linux package would add gigabytes of graphics card support that the server can't use.
+--index-url https://download.pytorch.org/whl/cpu
+--extra-index-url https://pypi.org/simple
+filelock==4.6.1
+fsspec==2026.9.0
+Jinja2==3.1.6
+MarkupSafe==3.0.3
+mpmath==1.3.0
+networkx==3.7
+setuptools==78.1.0
+sympy==1.14.0
+torch==2.16.0+cpu
+typing_extensions==4.16.0

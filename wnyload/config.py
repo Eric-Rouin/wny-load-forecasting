@@ -7,6 +7,8 @@ ROOT = Path(__file__).resolve().parents[1]
 DATA_RAW = ROOT / "data" / "raw"
 DATA_PROCESSED = ROOT / "data" / "processed"
 REPORTS = ROOT / "reports"
+TRANSFORMER = ROOT / "models" / "transformer.pt"  # made by wnyload.train_transformer
+REPLAYED_ERRORS = ROOT / "models" / "replayed_errors.csv"  # likewise; see wnyload/ranges.py
 
 # NYISO load zone A ("West"): Buffalo / Western New York.
 ZONE_NAME_LOAD = "WEST"      # value in the "Name" column of palIntegrated files

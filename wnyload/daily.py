@@ -12,7 +12,8 @@ Only this job writes to reports/live/. Its forecasts were issued the day before 
 weather *forecasts*, so their scores are the model's real accuracy. Backfills made with
 `python -m wnyload.forecast --day ...` stay in reports/forecasts/.
 
-Exits with status 1 if any step failed, so a scheduler can flag the run.
+Exits with status 1 if any step failed, so a scheduler can flag the run. If only the
+transformer failed, the forecast is LightGBM's alone: runs.csv then says "warning" and why.
 """
 from __future__ import annotations
 
@@ -27,10 +28,9 @@ from zoneinfo import ZoneInfo
 import pandas as pd
 
 from . import config, dashboard_data, data_nyiso
-from .forecast import forecast_day, report, save
+from .forecast import LIVE_FORECASTS, forecast_day, report, save
 
 LIVE = config.REPORTS / "live"
-LIVE_FORECASTS = LIVE / "forecasts"
 SCORES = LIVE / "scores.csv"
 RUNS = LIVE / "runs.csv"
 LOG = LIVE / "daily.log"
@@ -99,7 +99,7 @@ def run(refresh: bool = True) -> int:
     now = datetime.now(ZoneInfo(config.LOCAL_TZ))
     target = config.local_today() + timedelta(days=1)
     record = {"run_at": f"{now:%Y-%m-%d %H:%M:%S %Z}", "target_day": target}
-    errors = []
+    errors, warnings = [], []
     print(f"\n=== Daily run {record['run_at']}: forecasting {target} ===")
     if now.hour < config.ISSUE_HOUR:
         print(f"Warning: running before the {config.ISSUE_HOUR}:00 issue time, so the most recent "
@@ -110,6 +110,7 @@ def run(refresh: bool = True) -> int:
         out, load = forecast_day(target, refresh=refresh)
         save(target, out, load, LIVE_FORECASTS)
         report(target, out)
+        warnings += [out.attrs["warning"]] if out.attrs["warning"] else []
         record["train_hours"] = out.attrs["train_hours"]
         record["load_through"] = f"{out.attrs['load_through'].tz_convert(config.LOCAL_TZ):%Y-%m-%d %H:%M %Z}"
         record["forecast_peak_mw"] = round(out["forecast_mw"].max())
@@ -137,8 +138,8 @@ def run(refresh: bool = True) -> int:
             traceback.print_exc()
             errors.append(f"dashboard: {exc}")
 
-    record["status"] = "error" if errors else "ok"
-    record["error"] = "; ".join(errors)
+    record["status"] = "error" if errors else "warning" if warnings else "ok"
+    record["error"] = "; ".join(errors + warnings)
     append_run(record)
     print(f"Run {record['status']}" + (f": {record['error']}" if errors else ""))
     return 1 if errors else 0

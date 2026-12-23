@@ -1,11 +1,12 @@
 import type { ReactNode } from "react";
-import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Area, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import type { Hour, Score } from "./data";
 import { clock, mw, pct, shortDay } from "./format";
 
 // Each forecast keeps its color everywhere on the page.
 type Series = { key: string; name: string; color: string };
 const MODEL = { name: "This model", color: "var(--model)" };
+const RANGE = { name: "Likely range", color: "var(--model-range)", low: "low", high: "high" };
 const NYISO = { name: "NYISO", color: "var(--nyiso)" };
 const ACTUAL = { name: "Actual", color: "var(--ink)" };
 
@@ -13,8 +14,11 @@ const AXIS = { tickLine: false, tick: { fill: "var(--ink-2)", fontSize: 12 } } a
 
 type Row = Record<string, number | string | null>;
 
+/** A shaded band between two values of each row. */
+type Band = { name: string; color: string; low: string; high: string };
+
 /** Lines over time with a legend, a tooltip that reads out every line, and a table of the same numbers. */
-function TimeChart({ title, rows, series, ticks, yTicks, label, format, axisFormat, caption, firstColumn, extra }: {
+function TimeChart({ title, rows, series, ticks, yTicks, label, format, axisFormat, caption, firstColumn, band, extra }: {
   title?: string;
   rows: Row[];
   series: Series[];
@@ -25,11 +29,21 @@ function TimeChart({ title, rows, series, ticks, yTicks, label, format, axisForm
   axisFormat: (value: number) => string;
   caption: string;
   firstColumn: string;
+  band?: Band;
   extra?: { key: string; name: string; format: (value: number) => string };
 }) {
   const cell = (row: Row, key: string, show: (v: number) => string) => {
     const value = row[key];
     return typeof value === "number" ? show(value) : "–";
+  };
+  const edges = (row: Row): [number, number] | null => {
+    const low = band && row[band.low];
+    const high = band && row[band.high];
+    return typeof low === "number" && typeof high === "number" ? [low, high] : null;
+  };
+  const bandCell = (row: Row) => {
+    const e = edges(row);
+    return e ? `${e[0].toLocaleString("en-US")}–${format(e[1])}` : "–";
   };
   const labelAt = (i: number) => {
     const row = rows[i];
@@ -43,10 +57,11 @@ function TimeChart({ title, rows, series, ticks, yTicks, label, format, axisForm
         {series.map((s) => (
           <li key={s.key}><LineKey color={s.color} />{s.name}</li>
         ))}
+        {band && <li><BandKey color={band.color} />{band.name}</li>}
       </ul>
       <div className="plot" role="img" aria-label={`${caption}. The same numbers are in the table below.`}>
         <ResponsiveContainer width="100%" height="100%">
-          <LineChart data={rows} margin={{ top: 8, right: 12, bottom: 0, left: 0 }}>
+          <ComposedChart data={rows} margin={{ top: 8, right: 12, bottom: 0, left: 0 }}>
             <CartesianGrid vertical={false} stroke="var(--grid)" />
             <XAxis {...AXIS} dataKey="i" type="number" domain={[0, rows.length - 1]} ticks={ticks}
               tickFormatter={labelAt} axisLine={{ stroke: "var(--grid)" }} tickMargin={8} interval="preserveStartEnd" />
@@ -62,16 +77,21 @@ function TimeChart({ title, rows, series, ticks, yTicks, label, format, axisForm
                     {series.map((s) => (
                       <div key={s.key}><LineKey color={s.color} /><strong>{cell(row, s.key, format)}</strong> {s.name}</div>
                     ))}
+                    {band && edges(row) && <div><BandKey color={band.color} /><strong>{bandCell(row)}</strong> {band.name.toLowerCase()}</div>}
                     {extra && <div className="tooltip-extra">{cell(row, extra.key, extra.format)}</div>}
                   </div>
                 );
               }} />
+            {band && (
+              <Area dataKey={edges} name={band.name} fill={band.color} fillOpacity={1} stroke="none" type="linear"
+                isAnimationActive={false} dot={false} activeDot={false} />
+            )}
             {series.map((s) => (
               <Line key={s.key} dataKey={s.key} name={s.name} stroke={s.color} strokeWidth={2} type="linear"
                 strokeLinecap="round" strokeLinejoin="round" isAnimationActive={false}
                 dot={false} activeDot={{ r: 5, fill: s.color, stroke: "var(--surface)", strokeWidth: 2 }} />
             ))}
-          </LineChart>
+          </ComposedChart>
         </ResponsiveContainer>
       </div>
       <details>
@@ -83,6 +103,7 @@ function TimeChart({ title, rows, series, ticks, yTicks, label, format, axisForm
               <tr>
                 <th scope="col">{firstColumn}</th>
                 {series.map((s) => <th scope="col" key={s.key}>{s.name}</th>)}
+                {band && <th scope="col">{band.name}</th>}
                 {extra && <th scope="col">{extra.name}</th>}
               </tr>
             </thead>
@@ -91,6 +112,7 @@ function TimeChart({ title, rows, series, ticks, yTicks, label, format, axisForm
                 <tr key={row.i}>
                   <th scope="row">{label(row)}</th>
                   {series.map((s) => <td key={s.key}>{cell(row, s.key, format)}</td>)}
+                  {band && <td>{bandCell(row)}</td>}
                   {extra && <td>{cell(row, extra.key, extra.format)}</td>}
                 </tr>
               ))}
@@ -104,6 +126,10 @@ function TimeChart({ title, rows, series, ticks, yTicks, label, format, axisForm
 
 export function LineKey({ color }: { color: string }): ReactNode {
   return <span className="line-key" style={{ background: color }} aria-hidden="true" />;
+}
+
+function BandKey({ color }: { color: string }): ReactNode {
+  return <span className="band-key" style={{ background: color }} aria-hidden="true" />;
 }
 
 /** Four to seven round axis values that cover low to high. */
@@ -121,7 +147,9 @@ export function HourlyChart({ hours, withActual, caption }: { hours: Hour[]; wit
     { key: "model", ...MODEL },
     { key: "nyiso", ...NYISO },
   ];
-  const values = hours.flatMap((h) => [h.model, h.nyiso, withActual ? h.actual : null]).filter((v) => v !== null);
+  const hasRange = hours.some((h) => typeof h.low === "number"); // days before ranges were added have none
+  const values = hours.flatMap((h) => [h.model, h.nyiso, withActual ? h.actual : null, h.low, h.high])
+    .filter((v) => typeof v === "number");
   return (
     <TimeChart
       title="Electricity use by hour, in megawatts (MW)"
@@ -134,6 +162,7 @@ export function HourlyChart({ hours, withActual, caption }: { hours: Hour[]; wit
       axisFormat={(v) => v.toLocaleString("en-US")}
       caption={caption}
       firstColumn="Hour starting"
+      band={hasRange ? RANGE : undefined}
       extra={{ key: "temp_f", name: "Temperature", format: (v) => `${v}°F` }}
     />
   );

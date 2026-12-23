@@ -1,8 +1,13 @@
 """python -m wnyload.forecast [--day YYYY-MM-DD]  -- forecast every hour of one day.
 
-The default target is tomorrow. The model is retrained on everything observed before
-the issue time (config.ISSUE_HOUR local time on the day before the target), so the
-same command can be pointed at a past day and checked against what actually happened.
+The default target is tomorrow. The forecast is the average of two models:
+  LightGBM      retrained here on everything observed before the issue time (config.ISSUE_HOUR
+                local time on the day before the target)
+  transformer   loaded from models/transformer.pt, trained now and then on a graphics card
+                (wnyload.train_transformer)
+If the transformer can't be used, the forecast is LightGBM's alone. That includes past days it
+has already trained on, so the same command can be pointed at a past day and checked fairly
+against what actually happened.
 
 Weather for the target day comes from Open-Meteo's forecast API. For a past day the
 archive (reanalysis) is used where it exists, which makes that check a bit optimistic.
@@ -14,11 +19,12 @@ from datetime import date, timedelta
 
 import pandas as pd
 
-from . import charts, config, data_nyiso, data_weather
+from . import charts, config, data_nyiso, data_weather, ranges
 from .backtest import make_model
 from .features import FEATURES, build_table
 
 FORECASTS = config.REPORTS / "forecasts"
+LIVE_FORECASTS = config.REPORTS / "live" / "forecasts"  # written only by wnyload.daily
 
 
 def issue_time(day: date) -> pd.Timestamp:
@@ -55,11 +61,24 @@ def refresh_data() -> None:
     data_weather.update_history()
 
 
+def transformer_forecast(table: pd.DataFrame, day: date) -> pd.Series:
+    """The saved transformer's forecast. Raises if it can't make a complete and fair one."""
+    from .transformer import Transformer  # needs PyTorch, which LightGBM's half doesn't
+
+    model = Transformer.load(config.TRANSFORMER)
+    if model.trained_through > issue_time(day):
+        raise ValueError(f"it was trained on data up to {model.trained_through:%Y-%m-%d}, after this forecast's issue time")
+    out = model.predict(table, pd.DatetimeIndex([pd.Timestamp(day)])).reindex(target_hours(day))
+    if out.isna().any():
+        raise ValueError("it left some hours empty")
+    return out
+
+
 def forecast_day(day: date, refresh: bool = True) -> tuple[pd.DataFrame, pd.Series]:
     """Hourly forecast for `day`, plus the full actual-load series it was built from.
 
-    `out.attrs` records how many hours the model trained on and the last load hour
-    it could see.
+    `out.attrs` records how many hours LightGBM trained on, the last load hour the models
+    could see, and any "warning" about something that didn't work.
     """
     if refresh:
         refresh_data()
@@ -79,13 +98,26 @@ def forecast_day(day: date, refresh: bool = True) -> tuple[pd.DataFrame, pd.Seri
         raise SystemExit(f"No weather for {missing} of {len(hours)} target hours; "
                          f"Open-Meteo only forecasts a few days ahead.")
 
-    table = build_table(known.reindex(known.index.union(hours)), weather)
+    # Two hours past the day's end: the transformer always looks 40 hours ahead (it hides the extra).
+    ahead = pd.date_range(issue, hours[-1] + pd.Timedelta(hours=2), freq="h")
+    table = build_table(known.reindex(known.index.union(ahead)), weather)
     train = table[table.index < issue].dropna(subset=["load_mw", "temperature_2m"])
     model = make_model()
     model.fit(train[FEATURES], train["load_mw"])
 
     out = pd.DataFrame(index=hours)
-    out["forecast_mw"] = model.predict(table.loc[hours, FEATURES])
+    out["forecast_mw"] = float("nan")  # keeps it the first column
+    out["lightgbm_mw"] = model.predict(table.loc[hours, FEATURES])
+    warning = ""
+    try:
+        out["transformer_mw"] = transformer_forecast(table, day)
+        out["forecast_mw"] = out[["lightgbm_mw", "transformer_mw"]].mean(axis=1)
+    except Exception as exc:  # whatever went wrong, a forecast from one model beats none
+        warning = f"transformer not used: {exc}"
+        print(f"Warning: {warning}")
+        out["transformer_mw"] = float("nan")
+        out["forecast_mw"] = out["lightgbm_mw"]
+    out[list(ranges.EDGES)] = ranges.around(out["forecast_mw"], ranges.past_errors(load, LIVE_FORECASTS))
     try:
         out["nyiso_forecast_mw"] = data_nyiso.load_nyiso_forecast(days_ahead=1).reindex(hours)
     except ValueError:
@@ -94,6 +126,7 @@ def forecast_day(day: date, refresh: bool = True) -> tuple[pd.DataFrame, pd.Seri
     out["temperature_f"] = weather.reindex(hours)["temperature_2m"] * 9 / 5 + 32
     out.attrs["train_hours"] = len(train)
     out.attrs["load_through"] = known.index.max()
+    out.attrs["warning"] = warning
     print(f"Trained on {len(train):,} hours observed before {issue.tz_convert(config.LOCAL_TZ):%Y-%m-%d %H:%M %Z}")
     return out, load
 

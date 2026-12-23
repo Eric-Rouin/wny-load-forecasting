@@ -27,6 +27,7 @@ import pandas as pd
 import requests
 
 from wnyload import config, data_nyiso, data_weather, models
+from wnyload.data_weather import average_services
 from wnyload.features import FEATURES, build_table
 
 from .model_comparison import WORKERS, range_of_difference
@@ -119,11 +120,6 @@ def over_places(parts: dict[str, pd.DataFrame], how: str) -> pd.DataFrame:
     weight = {p: PLACES[p][2] if how == "people" else 1 for p in PLACES}
     index = parts["buffalo"].index
     return sum(parts[p].reindex(index) * weight[p] for p in PLACES) / sum(weight.values())
-
-
-def average_services(frames: list[pd.DataFrame]) -> pd.DataFrame:
-    """Hour by hour mean of the services that have a value (some lack a variable, or start late)."""
-    return pd.concat(frames).groupby(level=0).mean()
 
 
 def corrected(forecast: pd.DataFrame, truth: pd.DataFrame) -> pd.DataFrame:
