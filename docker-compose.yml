@@ -1,5 +1,6 @@
 # Run the daily job once:   docker compose run --rm daily
 # Start the dashboard:      docker compose up -d web      (then open http://localhost:8080)
+# Publish the dashboard:    docker compose up -d tunnel   (needs secrets/tunnel_token.txt)
 # Rebuild after git pull:   docker compose build daily web
 services:
   daily:
@@ -20,3 +21,19 @@ services:
       - "127.0.0.1:8080:80"  # this machine only
     volumes:
       - ./reports/live/public:/usr/share/nginx/html/data:ro
+
+  # Cloudflare Tunnel: connects outward to Cloudflare, so no router ports are opened. Which
+  # public address leads to http://web:80 is set in the Cloudflare dashboard.
+  tunnel:
+    image: cloudflare/cloudflared:2026.12.2
+    profiles: ["public"]  # only starts when asked for, since it needs the token file
+    command: tunnel --no-autoupdate run --token-file /run/secrets/tunnel_token
+    restart: unless-stopped
+    depends_on:
+      - web
+    secrets:
+      - tunnel_token
+
+secrets:
+  tunnel_token:
+    file: ./secrets/tunnel_token.txt

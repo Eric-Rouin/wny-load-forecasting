@@ -101,6 +101,11 @@ npm run dev                       # needs one run of the daily job for its data
 With Docker, `docker compose up -d --build web` serves it at http://localhost:8080 through
 nginx. Only `reports/live/public/` is shared with that container, read-only.
 
+To put it on the internet, create a tunnel in the Cloudflare dashboard, route a hostname to
+`http://web:80`, save the tunnel's token in `secrets/tunnel_token.txt` (ignored by Git) and run
+`docker compose up -d tunnel`. The tunnel only makes outgoing connections, so no router ports
+need to be opened.
+
 ![Example forecast](reports/figures/example_forecast.png)
 
 ## Results
@@ -169,7 +174,7 @@ ten worst days in `reports/worst_days.csv`.
 
 1. ~~First backtest and error analysis~~ (done; see Results)
 2. Feature and model improvements: account for growing rooftop solar first (a time trend,
-   weighting recent data more, or solar capacity data from NYSERDA's IEDR), then
+   weighting recent data more, or NYISO's rooftop solar estimates by zone), then
    hyperparameter tuning and more weather points
 3. ~~Daily job: fetch data, forecast tomorrow, score yesterday~~ (done: `wnyload.daily`,
    in Docker, scheduled on a home server)
