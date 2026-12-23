@@ -1,9 +1,11 @@
 # Western New York Day-Ahead Load Forecast
 
+**Live dashboard: [wny-load.ericrouin.com](https://wny-load.ericrouin.com)**
+
 Forecasting hourly electricity demand for **NYISO Zone A (West)**, the Buffalo region,
 one day ahead, and comparing the model honestly against simple baselines and NYISO's
-own published forecast. The end goal is a self-updating dashboard hosted on a home server
-that publishes a forecast every day and tracks its accuracy over time.
+own published forecast. A self-updating dashboard, hosted on a home server, publishes a
+forecast every day and tracks its accuracy over time.
 
 ## The problem
 
@@ -178,5 +180,4 @@ ten worst days in `reports/worst_days.csv`.
    hyperparameter tuning and more weather points
 3. ~~Daily job: fetch data, forecast tomorrow, score yesterday~~ (done: `wnyload.daily`,
    in Docker, scheduled on a home server)
-4. ~~Dashboard~~ (built: `web/`); next is publishing it from the home server through
-   Cloudflare Tunnel
+4. ~~Dashboard~~ (done: `web/`, published from the home server through Cloudflare Tunnel)
