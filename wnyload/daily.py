@@ -5,7 +5,8 @@ Run it every morning shortly after config.ISSUE_HOUR (local time). Each run
   2. forecasts every hour of tomorrow into reports/live/forecasts/,
   3. scores every live forecast whose day is complete in the actual-load data, rebuilding
      reports/live/scores.csv, so days missed while the machine was off are scored later,
-  4. appends one line to reports/live/runs.csv and its full output to reports/live/daily.log.
+  4. rewrites reports/live/public/dashboard.json, the file the web dashboard reads,
+  5. appends one line to reports/live/runs.csv and its full output to reports/live/daily.log.
 
 Only this job writes to reports/live/. Its forecasts were issued the day before with
 weather *forecasts*, so their scores are the model's real accuracy. Backfills made with
@@ -25,7 +26,7 @@ from zoneinfo import ZoneInfo
 
 import pandas as pd
 
-from . import config, data_nyiso
+from . import config, dashboard_data, data_nyiso
 from .forecast import forecast_day, report, save
 
 LIVE = config.REPORTS / "live"
@@ -39,25 +40,22 @@ RUN_FIELDS = ["run_at", "target_day", "status", "load_through", "train_hours",
               "forecast_peak_mw", "days_scored", "error"]
 
 
-def score_forecasts(load: pd.Series, folder=LIVE_FORECASTS) -> pd.DataFrame:
-    """One row per forecast day whose every hour has an actual load value."""
+def latest_nyiso_forecast() -> pd.Series:
     try:
-        nyiso_latest = data_nyiso.load_nyiso_forecast(days_ahead=1)
+        return data_nyiso.load_nyiso_forecast(days_ahead=1)
     except ValueError:
-        nyiso_latest = pd.Series(dtype=float)
+        return pd.Series(dtype=float)
 
+
+def score_forecasts(load: pd.Series, nyiso_latest: pd.Series, folder=LIVE_FORECASTS) -> pd.DataFrame:
+    """One row per forecast day whose every hour has an actual load value."""
     rows = []
     for path in sorted(folder.glob("forecast_*.csv")):
-        day = date.fromisoformat(path.stem.removeprefix("forecast_"))
-        f = pd.read_csv(path, index_col="hour_utc")
-        f.index = pd.to_datetime(f.index, utc=True)
-        actual = load.reindex(f.index)
+        day = dashboard_data.forecast_day_of(path)
+        f = dashboard_data.read_forecast(path, load, nyiso_latest)
+        actual = f["actual_mw"]
         if actual.isna().any():
             continue  # day not over yet, or NYISO hasn't posted all of it
-        # NYISO's forecast as it stood when ours was issued; if it wasn't posted by then,
-        # fall back to the day-ahead file downloaded since.
-        f["nyiso_forecast_mw"] = f["nyiso_forecast_mw"].fillna(nyiso_latest.reindex(f.index))
-
         row = {"day": day, "hours": len(f), "actual_peak_mw": actual.max()}
         for name, col in MODELS.items():
             err = f[col] - actual
@@ -122,7 +120,8 @@ def run(refresh: bool = True) -> int:
     try:
         if load is None:
             load = data_nyiso.load_actuals()
-        scores = score_forecasts(load)
+        nyiso_latest = latest_nyiso_forecast()
+        scores = score_forecasts(load, nyiso_latest)
         scores.round(2).to_csv(SCORES, index=False)
         record["days_scored"] = len(scores)
         print()
@@ -130,6 +129,13 @@ def run(refresh: bool = True) -> int:
     except Exception as exc:
         traceback.print_exc()
         errors.append(f"scoring: {exc}")
+    else:
+        try:
+            dashboard_data.write(dashboard_data.build(
+                LIVE_FORECASTS, load, nyiso_latest, scores, run_at=record["run_at"], ok=not errors))
+        except Exception as exc:
+            traceback.print_exc()
+            errors.append(f"dashboard: {exc}")
 
     record["status"] = "error" if errors else "ok"
     record["error"] = "; ".join(errors)

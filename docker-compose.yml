@@ -1,11 +1,22 @@
 # Run the daily job once:   docker compose run --rm daily
-# Rebuild after git pull:   docker compose build
+# Start the dashboard:      docker compose up -d web      (then open http://localhost:8080)
+# Rebuild after git pull:   docker compose build daily web
 services:
   daily:
     build: .
     image: wnyload
+    profiles: ["job"]  # only runs when asked for, not with `docker compose up`
     volumes:
       - ./data:/app/data
       - ./reports:/app/reports
     environment:
       TZ: America/New_York
+
+  web:
+    build: ./web
+    image: wnyload-web
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8080:80"  # this machine only
+    volumes:
+      - ./reports/live/public:/usr/share/nginx/html/data:ro

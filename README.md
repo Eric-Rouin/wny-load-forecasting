@@ -59,7 +59,8 @@ without re-running the backtest.
 2. forecasts tomorrow into `reports/live/forecasts/`,
 3. scores every live forecast whose day is over against the actual load
    (`reports/live/scores.csv`: MAPE, MAE and bias for the model and NYISO, per day),
-4. logs the run to `reports/live/runs.csv` and `reports/live/daily.log`.
+4. writes `reports/live/public/dashboard.json`, the file the dashboard reads,
+5. logs the run to `reports/live/runs.csv` and `reports/live/daily.log`.
 
 Days missed while the machine was off are scored on the next run. It exits with status 1
 if any step failed. Only this job writes to `reports/live/`, so those scores measure the
@@ -71,17 +72,34 @@ backtest uses.
 The job also runs in a container, which is how the home server runs it:
 
 ```bash
-docker compose build
+docker compose build daily
 docker compose run --rm daily
 ```
 
 `data/` and `reports/` are mounted from the host, so downloaded data and the live
 forecast history survive rebuilds. The image installs the exact package versions in
-`requirements-lock.txt`. After `git pull`, run `docker compose build` again.
+`requirements-lock.txt`. After `git pull`, run `docker compose build daily` again.
 
 To run it every morning on Windows, create a Task Scheduler task that runs at 9:30 AM
-with program `docker`, arguments `compose run --rm daily`, and *Start in* set to this
-folder.
+with arguments `compose run --rm daily` and *Start in* set to this folder. For the program,
+use the full path to `docker.exe` (`(Get-Command docker).Source` in PowerShell prints it):
+Task Scheduler can't find plain `docker` when Docker Desktop is installed for one user.
+
+### Dashboard
+
+`web/` is a React and TypeScript page (built with Vite, charts by Recharts) that shows the
+newest forecast, how the last finished day went, and the average error so far, all next to
+NYISO's forecast. There is no API or database: the page loads the one JSON file the daily job
+writes, so all a visitor can reach is static files.
+
+```bash
+cd web
+npm install
+npm run dev                       # needs one run of the daily job for its data
+```
+
+With Docker, `docker compose up -d --build web` serves it at http://localhost:8080 through
+nginx. Only `reports/live/public/` is shared with that container, read-only.
 
 ![Example forecast](reports/figures/example_forecast.png)
 
@@ -154,5 +172,6 @@ ten worst days in `reports/worst_days.csv`.
    weighting recent data more, or solar capacity data from NYSERDA's IEDR), then
    hyperparameter tuning and more weather points
 3. ~~Daily job: fetch data, forecast tomorrow, score yesterday~~ (done: `wnyload.daily`,
-   in Docker); next is scheduling it on the home server
-4. Dashboard (Streamlit or FastAPI) in Docker on a home server, published through Cloudflare Tunnel
+   in Docker, scheduled on a home server)
+4. ~~Dashboard~~ (built: `web/`); next is publishing it from the home server through
+   Cloudflare Tunnel
