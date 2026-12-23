@@ -247,10 +247,52 @@ LightGBM by only 0.06 to 0.07 points, which could be chance. One more caution: t
 without the correction were already known when I looked for a fix, though its settings were
 chosen without them.
 
+### Better weather forecasts
+
+Weather forecast errors cost the live model 0.35 points (3.49% against 3.14%). So I tested
+better weather input (`experiments/weather_sources.py`), choosing on months before the test:
+
+- **Averaging several weather services was the biggest gain.** The live job uses one forecast,
+  for Buffalo the US GFS model. On the 2024 months before the test, its day-ahead temperature
+  was off by 1.5 °C on average, against 1.0 °C for the European ECMWF model. Averaging six
+  services cut the load error on those months from 3.03% to 2.73%, more than any one service.
+- **More places didn't help.** Averaging the weather at five places across the zone helped
+  slightly with actual weather, but not with day-ahead forecasts.
+- **Neither did training on past weather forecasts,** or correcting each forecast's usual
+  error first. Archived forecasts only start in February 2024, so there was little to learn from.
+
+In the test, six services cut LightGBM's error from 3.49% to **3.26%**. Together with the steps
+above, it reaches 3.04%, level with NYISO's 3.06% on day-ahead weather (95% range of the
+difference −0.20 to +0.16):
+
+![How each step closed the gap to NYISO](reports/figures/progress.png)
+
+The live job still uses one service and none of the last three steps. And the newest weeks are
+a reminder that a two-year average hides hard stretches: from November 1 to December 22, 2026,
+which played no part in any choice, six services again beat one (4.82% against 4.96%), but
+NYISO's error was 3.89%.
+
+### How sure is the forecast?
+
+A single number hides the uncertainty, so I tested ways to add a range that should hold 90% of
+the time (`experiments/forecast_ranges.py`):
+
+![A week of forecasts with their ranges](reports/figures/forecast_ranges.png)
+
+- **The simple method won.** It takes the spread of the forecast's own errors over the last 60
+  days, by time of day. On the months before the test it matched or beat models trained to predict
+  the edges of the range in 3 of 4 comparisons, with nothing extra to train.
+- **Those models were far too confident** on their own: their 90% ranges held 76 to 78% of the
+  time, until they were adjusted using recent errors.
+- **In the test, the 90% range held 86% of the time,** and the 50% range 48%, so both are slightly
+  too narrow. By month, the 90% range held between 71% (June 2025) and 97% (October 2026) of the
+  time. It was weakest in summer and winter, and held 81% of the time above 25 °C.
+
 Full numbers: `reports/backtest_metrics.json`, `reports/backtest_monthly_mape.csv` and the
 ten worst days in `reports/worst_days.csv`. The experiment's are in
 `reports/solar_experiment.csv`, and the model comparison's in `reports/model_comparison.csv`
-and `reports/model_tuning.csv`. The drift experiment's are in `reports/drift_*.csv`.
+and `reports/model_tuning.csv`. The other experiments' are in
+`reports/drift_*.csv`, `reports/weather_*.csv` and `reports/ranges_*.csv`.
 
 ## Known limitations
 
@@ -265,13 +307,15 @@ and `reports/model_tuning.csv`. The drift experiment's are in `reports/drift_*.c
   around 7 to 8 AM on day D-1, shortly before this model's 9 AM issue time. On a handful of
   backtest days (under 1%) the archived file is stamped early on day D itself, which slightly
   favors NYISO.
-- **One weather point.** Zone A is large; Buffalo airport weather is a simplification.
+- **One weather point.** Zone A is large and the model only sees Buffalo airport, though
+  averaging five places didn't help when tested.
 
 ## Roadmap
 
 1. ~~First backtest and error analysis~~ (done; see Results)
 2. Feature and model improvements: ~~account for growing rooftop solar~~ (done; see Results),
-   then hyperparameter tuning and more weather points
+   ~~better weather input~~ (tested; see Results). Next: use six weather services, recent errors
+   and forecast ranges in the live job and on the dashboard
 3. ~~Daily job: fetch data, forecast tomorrow, score yesterday~~ (done: `wnyload.daily`,
    in Docker, scheduled on a home server)
 4. ~~Compare kinds of model, and help them follow changes in demand~~ (done; see Results)

@@ -1,0 +1,14 @@
+version,mape,vs_first,low,high,bias_mw
+one_buffalo,3.157,0.0,0.0,0.0,-5.156
+several_buffalo,2.827,-0.33,-0.513,-0.171,-4.717
+several_corrected_buffalo,2.871,-0.287,-0.473,-0.106,1.945
+several_trained_on_forecasts_buffalo,2.847,-0.31,-0.485,-0.148,-0.627
+one_average,3.365,0.208,0.069,0.351,-16.423
+several_average,2.978,-0.179,-0.384,0.023,-1.795
+several_corrected_average,3.022,-0.135,-0.33,0.062,2.203
+several_trained_on_forecasts_average,3.017,-0.14,-0.323,0.054,-1.889
+one_people,3.233,0.076,0.008,0.147,-10.509
+several_people,2.871,-0.286,-0.457,-0.131,-4.249
+several_corrected_people,2.897,-0.26,-0.442,-0.087,1.382
+several_trained_on_forecasts_people,2.836,-0.321,-0.484,-0.161,-1.405
+nyiso,3.118,-0.039,-0.348,0.255,-34.835
