@@ -1,13 +1,13 @@
 """python -m wnyload.forecast [--day YYYY-MM-DD]  -- forecast every hour of one day.
 
 The default target is tomorrow. Every model in wnyload/lineup.py makes its own forecast:
-  transformer   loaded from models/transformer.pt, trained now and then on a graphics card
-                (wnyload.train_transformer)
+  chronos       Chronos-2, a pretrained model fine-tuned now and then on a graphics card
+  transformer   a small one of our own, trained the same way (wnyload.train_models)
   the others    retrained here on everything observed before the issue time (config.ISSUE_HOUR
                 local time on the day before the target)
 The headline forecast is the average of the two in lineup.IN_AVERAGE. A model that fails is left
-out, and if it was one of those two, the headline comes from the other. The transformer is also
-left out for past days it has already trained on, so the same command can be pointed at a past
+out, and if it was one of those two, the headline comes from the other. Those two are also left
+out for past days they have already trained on, so the same command can be pointed at a past
 day and checked fairly against what actually happened.
 
 Weather for the target day comes from Open-Meteo's forecast API. For a past day the
@@ -77,6 +77,22 @@ def transformer_forecast(table: pd.DataFrame, day: date) -> pd.Series:
     return out
 
 
+def chronos_forecast(table: pd.DataFrame, day: date) -> pd.Series:
+    """The fine-tuned Chronos-2's forecast, on the same terms."""
+    from . import pretrained  # needs PyTorch and chronos-forecasting
+
+    if (end := pretrained.trained_through()) > issue_time(day):
+        raise ValueError(f"it was trained on data up to {end:%Y-%m-%d}, after this forecast's issue time")
+    model = pretrained.load(pretrained.fetch())
+    out = pretrained.predict(model, table, pd.DatetimeIndex([pd.Timestamp(day)])).reindex(target_hours(day))
+    if out.isna().any():
+        raise ValueError("it left some hours empty")
+    return out
+
+
+SAVED_MODELS = {"chronos": chronos_forecast, "transformer": transformer_forecast}
+
+
 def headline(out: pd.DataFrame) -> pd.Series:
     """The average of lineup.IN_AVERAGE, or of whichever models did run if neither of those did."""
     ran = [m for m in lineup.MODELS if out[f"{m}_mw"].notna().all()]
@@ -118,8 +134,8 @@ def forecast_day(day: date, refresh: bool = True) -> tuple[pd.DataFrame, pd.Seri
     for name in lineup.MODELS:
         started = time.perf_counter()
         try:
-            if name == "transformer":
-                out[f"{name}_mw"] = transformer_forecast(table, day)
+            if name in SAVED_MODELS:
+                out[f"{name}_mw"] = SAVED_MODELS[name](table, day)
             else:
                 model = models.make(name, threads=THREADS).fit(train[FEATURES], train["load_mw"])
                 out[f"{name}_mw"] = model.predict(table.loc[hours, FEATURES])

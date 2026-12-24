@@ -3,46 +3,50 @@
  "last_month": "2026-10",
  "hours": 17520,
  "error_pct": {
+  "chronos": 2.66,
   "transformer": 2.75,
   "lightgbm": 3.26,
   "xgboost": 3.24,
   "neural": 3.89,
   "forest": 3.85,
   "linear": 3.52,
-  "average": 2.73,
+  "average": 2.47,
   "nyiso": 3.06,
   "last_week": 7.89
  },
  "error_mw": {
+  "chronos": 45,
   "transformer": 46,
   "lightgbm": 55,
   "xgboost": 55,
   "neural": 64,
   "forest": 64,
   "linear": 59,
-  "average": 46,
+  "average": 42,
   "nyiso": 52,
   "last_week": 134
  },
  "bias_mw": {
+  "chronos": -4,
   "transformer": 0,
   "lightgbm": -2,
   "xgboost": -2,
   "neural": 33,
   "forest": 11,
   "linear": 10,
-  "average": -1,
+  "average": -2,
   "nyiso": -19,
   "last_week": 2
  },
  "months_beating_nyiso": {
+  "chronos": 18,
   "transformer": 16,
   "lightgbm": 8,
   "xgboost": 8,
   "neural": 4,
   "forest": 5,
   "linear": 5,
-  "average": 16,
+  "average": 22,
   "nyiso": 0,
   "last_week": 0
  },
@@ -51,13 +55,14 @@
   {
    "month": "2024-11",
    "error_pct": {
+    "chronos": 2.43,
     "transformer": 2.77,
     "lightgbm": 2.65,
     "xgboost": 2.64,
     "neural": 3.23,
     "forest": 2.82,
     "linear": 2.64,
-    "average": 2.48,
+    "average": 2.39,
     "nyiso": 3.18,
     "last_week": 4.66
    }
@@ -65,13 +70,14 @@
   {
    "month": "2024-12",
    "error_pct": {
+    "chronos": 2.58,
     "transformer": 2.49,
     "lightgbm": 2.74,
     "xgboost": 2.82,
     "neural": 2.13,
     "forest": 3.18,
     "linear": 2.68,
-    "average": 2.27,
+    "average": 2.32,
     "nyiso": 3.46,
     "last_week": 6.15
    }
@@ -79,13 +85,14 @@
   {
    "month": "2025-01",
    "error_pct": {
+    "chronos": 2.39,
     "transformer": 2.97,
     "lightgbm": 3.4,
     "xgboost": 3.53,
     "neural": 3.24,
     "forest": 3.43,
     "linear": 3.07,
-    "average": 2.79,
+    "average": 2.54,
     "nyiso": 2.98,
     "last_week": 5.95
    }
@@ -93,13 +100,14 @@
   {
    "month": "2025-02",
    "error_pct": {
+    "chronos": 2.08,
     "transformer": 2.31,
     "lightgbm": 2.07,
     "xgboost": 2.08,
     "neural": 3.24,
     "forest": 2.35,
     "linear": 2.84,
-    "average": 2.07,
+    "average": 2.09,
     "nyiso": 3.01,
     "last_week": 3.09
    }
@@ -107,13 +115,14 @@
   {
    "month": "2025-03",
    "error_pct": {
+    "chronos": 3.02,
     "transformer": 3.2,
     "lightgbm": 3.54,
     "xgboost": 3.52,
     "neural": 3.92,
     "forest": 4.2,
     "linear": 3.73,
-    "average": 3.19,
+    "average": 2.91,
     "nyiso": 3.17,
     "last_week": 6.42
    }
@@ -121,13 +130,14 @@
   {
    "month": "2025-04",
    "error_pct": {
+    "chronos": 2.56,
     "transformer": 2.72,
     "lightgbm": 3.19,
     "xgboost": 3.17,
     "neural": 3.0,
     "forest": 3.78,
     "linear": 3.57,
-    "average": 2.57,
+    "average": 2.35,
     "nyiso": 3.21,
     "last_week": 7.39
    }
@@ -135,13 +145,14 @@
   {
    "month": "2025-05",
    "error_pct": {
+    "chronos": 2.12,
     "transformer": 2.2,
     "lightgbm": 2.61,
     "xgboost": 2.57,
     "neural": 2.23,
     "forest": 3.31,
     "linear": 3.47,
-    "average": 2.06,
+    "average": 1.99,
     "nyiso": 3.19,
     "last_week": 5.33
    }
@@ -149,13 +160,14 @@
   {
    "month": "2025-06",
    "error_pct": {
+    "chronos": 3.08,
     "transformer": 3.73,
     "lightgbm": 3.88,
     "xgboost": 3.9,
     "neural": 4.83,
     "forest": 3.59,
     "linear": 3.92,
-    "average": 3.46,
+    "average": 3.02,
     "nyiso": 3.36,
     "last_week": 8.47
    }
@@ -163,13 +175,14 @@
   {
    "month": "2025-07",
    "error_pct": {
+    "chronos": 3.54,
     "transformer": 3.48,
     "lightgbm": 4.57,
     "xgboost": 4.77,
     "neural": 3.78,
     "forest": 4.37,
     "linear": 3.75,
-    "average": 3.62,
+    "average": 3.18,
     "nyiso": 3.3,
     "last_week": 14.0
    }
@@ -177,13 +190,14 @@
   {
    "month": "2025-08",
    "error_pct": {
+    "chronos": 2.22,
     "transformer": 2.4,
     "lightgbm": 2.49,
     "xgboost": 2.37,
     "neural": 3.35,
     "forest": 3.28,
     "linear": 2.72,
-    "average": 2.22,
+    "average": 2.19,
     "nyiso": 2.31,
     "last_week": 14.69
    }
@@ -191,13 +205,14 @@
   {
    "month": "2025-09",
    "error_pct": {
+    "chronos": 2.09,
     "transformer": 1.89,
     "lightgbm": 2.55,
     "xgboost": 2.6,
     "neural": 5.93,
     "forest": 3.47,
     "linear": 2.87,
-    "average": 2.0,
+    "average": 1.65,
     "nyiso": 2.06,
     "last_week": 6.03
    }
@@ -205,13 +220,14 @@
   {
    "month": "2025-10",
    "error_pct": {
+    "chronos": 2.14,
     "transformer": 2.02,
     "lightgbm": 2.46,
     "xgboost": 2.2,
     "neural": 4.29,
     "forest": 3.41,
     "linear": 3.54,
-    "average": 2.07,
+    "average": 1.94,
     "nyiso": 1.91,
     "last_week": 5.08
    }
@@ -219,13 +235,14 @@
   {
    "month": "2025-11",
    "error_pct": {
+    "chronos": 2.89,
     "transformer": 2.53,
     "lightgbm": 2.36,
     "xgboost": 2.37,
     "neural": 4.28,
     "forest": 3.19,
     "linear": 3.05,
-    "average": 2.31,
+    "average": 2.54,
     "nyiso": 2.3,
     "last_week": 4.9
    }
@@ -233,13 +250,14 @@
   {
    "month": "2025-12",
    "error_pct": {
+    "chronos": 2.56,
     "transformer": 2.24,
     "lightgbm": 2.96,
     "xgboost": 2.9,
     "neural": 3.32,
     "forest": 2.98,
     "linear": 2.36,
-    "average": 2.42,
+    "average": 2.14,
     "nyiso": 2.9,
     "last_week": 5.79
    }
@@ -247,13 +265,14 @@
   {
    "month": "2026-01",
    "error_pct": {
+    "chronos": 1.65,
     "transformer": 1.96,
     "lightgbm": 2.53,
     "xgboost": 2.47,
     "neural": 3.31,
     "forest": 2.81,
     "linear": 2.35,
-    "average": 2.1,
+    "average": 1.58,
     "nyiso": 2.93,
     "last_week": 5.18
    }
@@ -261,13 +280,14 @@
   {
    "month": "2026-02",
    "error_pct": {
+    "chronos": 2.15,
     "transformer": 2.46,
     "lightgbm": 4.14,
     "xgboost": 3.84,
     "neural": 4.18,
     "forest": 4.56,
     "linear": 4.16,
-    "average": 3.12,
+    "average": 2.16,
     "nyiso": 2.75,
     "last_week": 6.74
    }
@@ -275,13 +295,14 @@
   {
    "month": "2026-03",
    "error_pct": {
+    "chronos": 2.73,
     "transformer": 2.9,
     "lightgbm": 3.55,
     "xgboost": 3.54,
     "neural": 4.25,
     "forest": 4.79,
     "linear": 4.23,
-    "average": 2.95,
+    "average": 2.54,
     "nyiso": 3.72,
     "last_week": 8.9
    }
@@ -289,13 +310,14 @@
   {
    "month": "2026-04",
    "error_pct": {
+    "chronos": 3.55,
     "transformer": 3.12,
     "lightgbm": 4.51,
     "xgboost": 4.51,
     "neural": 5.21,
     "forest": 6.07,
     "linear": 4.95,
-    "average": 3.43,
+    "average": 3.14,
     "nyiso": 3.66,
     "last_week": 9.2
    }
@@ -303,13 +325,14 @@
   {
    "month": "2026-05",
    "error_pct": {
+    "chronos": 3.38,
     "transformer": 2.97,
     "lightgbm": 3.88,
     "xgboost": 4.01,
     "neural": 5.16,
     "forest": 5.27,
     "linear": 4.47,
-    "average": 3.1,
+    "average": 2.94,
     "nyiso": 3.45,
     "last_week": 8.61
    }
@@ -317,13 +340,14 @@
   {
    "month": "2026-06",
    "error_pct": {
+    "chronos": 3.66,
     "transformer": 3.85,
     "lightgbm": 4.5,
     "xgboost": 4.38,
     "neural": 4.37,
     "forest": 4.83,
     "linear": 4.08,
-    "average": 3.88,
+    "average": 3.33,
     "nyiso": 3.44,
     "last_week": 13.85
    }
@@ -331,13 +355,14 @@
   {
    "month": "2026-07",
    "error_pct": {
+    "chronos": 2.51,
     "transformer": 2.79,
     "lightgbm": 3.54,
     "xgboost": 3.67,
     "neural": 5.32,
     "forest": 5.35,
     "linear": 4.18,
-    "average": 2.81,
+    "average": 2.39,
     "nyiso": 3.24,
     "last_week": 11.86
    }
@@ -345,13 +370,14 @@
   {
    "month": "2026-08",
    "error_pct": {
+    "chronos": 2.96,
     "transformer": 2.78,
     "lightgbm": 3.39,
     "xgboost": 3.34,
     "neural": 3.56,
     "forest": 3.68,
     "linear": 3.7,
-    "average": 2.85,
+    "average": 2.71,
     "nyiso": 2.74,
     "last_week": 8.76
    }
@@ -359,13 +385,14 @@
   {
    "month": "2026-09",
    "error_pct": {
+    "chronos": 2.99,
     "transformer": 3.29,
     "lightgbm": 3.88,
     "xgboost": 3.8,
     "neural": 4.1,
     "forest": 4.32,
     "linear": 4.0,
-    "average": 3.3,
+    "average": 2.87,
     "nyiso": 3.37,
     "last_week": 11.56
    }
@@ -373,13 +400,14 @@
   {
    "month": "2026-10",
    "error_pct": {
+    "chronos": 2.49,
     "transformer": 2.88,
     "lightgbm": 2.78,
     "xgboost": 2.68,
     "neural": 3.12,
     "forest": 3.33,
     "linear": 4.18,
-    "average": 2.46,
+    "average": 2.34,
     "nyiso": 3.72,
     "last_week": 6.16
    }
@@ -389,13 +417,14 @@
   {
    "hour": 0,
    "error_pct": {
+    "chronos": 2.01,
     "transformer": 2.13,
     "lightgbm": 2.52,
     "xgboost": 2.44,
     "neural": 3.08,
     "forest": 2.6,
     "linear": 2.71,
-    "average": 2.05,
+    "average": 1.84,
     "nyiso": 2.35,
     "last_week": 6.53
    }
@@ -403,13 +432,14 @@
   {
    "hour": 1,
    "error_pct": {
+    "chronos": 2.0,
     "transformer": 2.13,
     "lightgbm": 2.49,
     "xgboost": 2.44,
     "neural": 3.14,
     "forest": 2.57,
     "linear": 2.73,
-    "average": 2.04,
+    "average": 1.84,
     "nyiso": 2.42,
     "last_week": 6.51
    }
@@ -417,13 +447,14 @@
   {
    "hour": 2,
    "error_pct": {
+    "chronos": 1.99,
     "transformer": 2.1,
     "lightgbm": 2.46,
     "xgboost": 2.4,
     "neural": 3.19,
     "forest": 2.56,
     "linear": 2.74,
-    "average": 2.01,
+    "average": 1.83,
     "nyiso": 2.45,
     "last_week": 6.39
    }
@@ -431,13 +462,14 @@
   {
    "hour": 3,
    "error_pct": {
+    "chronos": 2.0,
     "transformer": 2.11,
     "lightgbm": 2.44,
     "xgboost": 2.39,
     "neural": 3.16,
     "forest": 2.6,
     "linear": 2.7,
-    "average": 2.0,
+    "average": 1.83,
     "nyiso": 2.46,
     "last_week": 6.31
    }
@@ -445,13 +477,14 @@
   {
    "hour": 4,
    "error_pct": {
+    "chronos": 2.03,
     "transformer": 2.08,
     "lightgbm": 2.41,
     "xgboost": 2.39,
     "neural": 3.19,
     "forest": 2.6,
     "linear": 2.71,
-    "average": 1.98,
+    "average": 1.82,
     "nyiso": 2.47,
     "last_week": 6.27
    }
@@ -459,13 +492,14 @@
   {
    "hour": 5,
    "error_pct": {
+    "chronos": 2.03,
     "transformer": 2.09,
     "lightgbm": 2.46,
     "xgboost": 2.41,
     "neural": 3.28,
     "forest": 2.68,
     "linear": 2.73,
-    "average": 2.01,
+    "average": 1.83,
     "nyiso": 2.52,
     "last_week": 6.26
    }
@@ -473,13 +507,14 @@
   {
    "hour": 6,
    "error_pct": {
+    "chronos": 2.08,
     "transformer": 2.09,
     "lightgbm": 2.54,
     "xgboost": 2.48,
     "neural": 3.22,
     "forest": 2.78,
     "linear": 2.72,
-    "average": 2.01,
+    "average": 1.86,
     "nyiso": 2.63,
     "last_week": 6.27
    }
@@ -487,13 +522,14 @@
   {
    "hour": 7,
    "error_pct": {
+    "chronos": 2.2,
     "transformer": 2.19,
     "lightgbm": 2.65,
     "xgboost": 2.62,
     "neural": 3.16,
     "forest": 2.92,
     "linear": 2.8,
-    "average": 2.15,
+    "average": 2.0,
     "nyiso": 2.66,
     "last_week": 6.48
    }
@@ -501,13 +537,14 @@
   {
    "hour": 8,
    "error_pct": {
+    "chronos": 2.47,
     "transformer": 2.58,
     "lightgbm": 3.08,
     "xgboost": 3.06,
     "neural": 3.58,
     "forest": 3.43,
     "linear": 3.17,
-    "average": 2.55,
+    "average": 2.33,
     "nyiso": 2.9,
     "last_week": 7.39
    }
@@ -515,13 +552,14 @@
   {
    "hour": 9,
    "error_pct": {
+    "chronos": 3.03,
     "transformer": 3.08,
     "lightgbm": 3.74,
     "xgboost": 3.74,
     "neural": 4.27,
     "forest": 4.72,
     "linear": 3.9,
-    "average": 3.16,
+    "average": 2.84,
     "nyiso": 3.3,
     "last_week": 8.69
    }
@@ -529,13 +567,14 @@
   {
    "hour": 10,
    "error_pct": {
+    "chronos": 3.29,
     "transformer": 3.37,
     "lightgbm": 4.05,
     "xgboost": 4.04,
     "neural": 4.65,
     "forest": 5.25,
     "linear": 4.29,
-    "average": 3.43,
+    "average": 3.09,
     "nyiso": 3.56,
     "last_week": 9.59
    }
@@ -543,13 +582,14 @@
   {
    "hour": 11,
    "error_pct": {
+    "chronos": 3.45,
     "transformer": 3.6,
     "lightgbm": 4.23,
     "xgboost": 4.26,
     "neural": 4.82,
     "forest": 5.58,
     "linear": 4.52,
-    "average": 3.64,
+    "average": 3.27,
     "nyiso": 3.71,
     "last_week": 10.14
    }
@@ -557,13 +597,14 @@
   {
    "hour": 12,
    "error_pct": {
+    "chronos": 3.55,
     "transformer": 3.71,
     "lightgbm": 4.36,
     "xgboost": 4.37,
     "neural": 5.02,
     "forest": 5.94,
     "linear": 4.74,
-    "average": 3.77,
+    "average": 3.36,
     "nyiso": 3.84,
     "last_week": 10.4
    }
@@ -571,13 +612,14 @@
   {
    "hour": 13,
    "error_pct": {
+    "chronos": 3.64,
     "transformer": 3.81,
     "lightgbm": 4.38,
     "xgboost": 4.41,
     "neural": 4.97,
     "forest": 5.94,
     "linear": 5.09,
-    "average": 3.86,
+    "average": 3.46,
     "nyiso": 3.94,
     "last_week": 10.69
    }
@@ -585,13 +627,14 @@
   {
    "hour": 14,
    "error_pct": {
+    "chronos": 3.56,
     "transformer": 3.68,
     "lightgbm": 4.41,
     "xgboost": 4.42,
     "neural": 5.14,
     "forest": 5.81,
     "linear": 4.89,
-    "average": 3.77,
+    "average": 3.35,
     "nyiso": 3.93,
     "last_week": 10.8
    }
@@ -599,13 +642,14 @@
   {
    "hour": 15,
    "error_pct": {
+    "chronos": 3.44,
     "transformer": 3.58,
     "lightgbm": 4.17,
     "xgboost": 4.19,
     "neural": 4.76,
     "forest": 5.43,
     "linear": 4.62,
-    "average": 3.57,
+    "average": 3.22,
     "nyiso": 3.84,
     "last_week": 10.54
    }
@@ -613,13 +657,14 @@
   {
    "hour": 16,
    "error_pct": {
+    "chronos": 3.27,
     "transformer": 3.39,
     "lightgbm": 3.91,
     "xgboost": 3.94,
     "neural": 4.51,
     "forest": 4.8,
     "linear": 4.2,
-    "average": 3.36,
+    "average": 3.04,
     "nyiso": 3.68,
     "last_week": 9.79
    }
@@ -627,13 +672,14 @@
   {
    "hour": 17,
    "error_pct": {
+    "chronos": 3.03,
     "transformer": 3.12,
     "lightgbm": 3.59,
     "xgboost": 3.61,
     "neural": 4.13,
     "forest": 4.11,
     "linear": 3.64,
-    "average": 3.09,
+    "average": 2.82,
     "nyiso": 3.45,
     "last_week": 8.63
    }
@@ -641,13 +687,14 @@
   {
    "hour": 18,
    "error_pct": {
+    "chronos": 2.69,
     "transformer": 2.8,
     "lightgbm": 3.34,
     "xgboost": 3.31,
     "neural": 3.85,
     "forest": 3.65,
     "linear": 3.29,
-    "average": 2.8,
+    "average": 2.52,
     "nyiso": 3.23,
     "last_week": 7.66
    }
@@ -655,13 +702,14 @@
   {
    "hour": 19,
    "error_pct": {
+    "chronos": 2.53,
     "transformer": 2.56,
     "lightgbm": 3.13,
     "xgboost": 3.12,
     "neural": 3.65,
     "forest": 3.42,
     "linear": 3.24,
-    "average": 2.57,
+    "average": 2.33,
     "nyiso": 3.07,
     "last_week": 7.13
    }
@@ -669,13 +717,14 @@
   {
    "hour": 20,
    "error_pct": {
+    "chronos": 2.4,
     "transformer": 2.41,
     "lightgbm": 3.01,
     "xgboost": 2.99,
     "neural": 3.59,
     "forest": 3.3,
     "linear": 3.27,
-    "average": 2.43,
+    "average": 2.2,
     "nyiso": 2.9,
     "last_week": 6.76
    }
@@ -683,13 +732,14 @@
   {
    "hour": 21,
    "error_pct": {
+    "chronos": 2.37,
     "transformer": 2.42,
     "lightgbm": 2.91,
     "xgboost": 2.92,
     "neural": 3.57,
     "forest": 3.28,
     "linear": 3.23,
-    "average": 2.41,
+    "average": 2.2,
     "nyiso": 2.77,
     "last_week": 6.68
    }
@@ -697,13 +747,14 @@
   {
    "hour": 22,
    "error_pct": {
+    "chronos": 2.35,
     "transformer": 2.44,
     "lightgbm": 2.91,
     "xgboost": 2.86,
     "neural": 3.7,
     "forest": 3.12,
     "linear": 3.26,
-    "average": 2.39,
+    "average": 2.18,
     "nyiso": 2.66,
     "last_week": 6.7
    }
@@ -711,13 +762,14 @@
   {
    "hour": 23,
    "error_pct": {
+    "chronos": 2.4,
     "transformer": 2.48,
     "lightgbm": 2.95,
     "xgboost": 2.87,
     "neural": 3.66,
     "forest": 3.3,
     "linear": 3.33,
-    "average": 2.41,
+    "average": 2.24,
     "nyiso": 2.64,
     "last_week": 6.66
    }
@@ -728,13 +780,14 @@
    "name": "Winter",
    "share_pct": 25,
    "error_pct": {
+    "chronos": 2.24,
     "transformer": 2.41,
     "lightgbm": 2.97,
     "xgboost": 2.94,
     "neural": 3.22,
     "forest": 3.21,
     "linear": 2.89,
-    "average": 2.46,
+    "average": 2.14,
     "nyiso": 3.01,
     "last_week": 5.5
    }
@@ -743,13 +796,14 @@
    "name": "Spring",
    "share_pct": 25,
    "error_pct": {
+    "chronos": 2.89,
     "transformer": 2.85,
     "lightgbm": 3.54,
     "xgboost": 3.55,
     "neural": 3.96,
     "forest": 4.57,
     "linear": 4.07,
-    "average": 2.88,
+    "average": 2.65,
     "nyiso": 3.4,
     "last_week": 7.63
    }
@@ -758,13 +812,14 @@
    "name": "Summer",
    "share_pct": 25,
    "error_pct": {
+    "chronos": 2.99,
     "transformer": 3.17,
     "lightgbm": 3.72,
     "xgboost": 3.73,
     "neural": 4.2,
     "forest": 4.18,
     "linear": 3.72,
-    "average": 3.13,
+    "average": 2.8,
     "nyiso": 3.06,
     "last_week": 11.95
    }
@@ -773,13 +828,14 @@
    "name": "Fall",
    "share_pct": 25,
    "error_pct": {
+    "chronos": 2.5,
     "transformer": 2.56,
     "lightgbm": 2.78,
     "xgboost": 2.71,
     "neural": 4.16,
     "forest": 3.42,
     "linear": 3.38,
-    "average": 2.43,
+    "average": 2.28,
     "nyiso": 2.76,
     "last_week": 6.39
    }
@@ -790,13 +846,14 @@
    "name": "Below 20°F",
    "share_pct": 7,
    "error_pct": {
+    "chronos": 2.22,
     "transformer": 2.66,
     "lightgbm": 3.43,
     "xgboost": 3.39,
     "neural": 3.26,
     "forest": 3.25,
     "linear": 3.22,
-    "average": 2.82,
+    "average": 2.28,
     "nyiso": 3.03,
     "last_week": 5.41
    }
@@ -805,13 +862,14 @@
    "name": "20 to 40°F",
    "share_pct": 27,
    "error_pct": {
+    "chronos": 2.29,
     "transformer": 2.42,
     "lightgbm": 2.74,
     "xgboost": 2.71,
     "neural": 3.22,
     "forest": 3.26,
     "linear": 2.88,
-    "average": 2.35,
+    "average": 2.17,
     "nyiso": 3.02,
     "last_week": 5.65
    }
@@ -820,13 +878,14 @@
    "name": "40 to 60°F",
    "share_pct": 30,
    "error_pct": {
+    "chronos": 2.68,
     "transformer": 2.6,
     "lightgbm": 3.06,
     "xgboost": 3.02,
     "neural": 4.04,
     "forest": 3.82,
     "linear": 3.71,
-    "average": 2.54,
+    "average": 2.42,
     "nyiso": 3.0,
     "last_week": 6.79
    }
@@ -835,13 +894,14 @@
    "name": "60 to 75°F",
    "share_pct": 26,
    "error_pct": {
+    "chronos": 2.86,
     "transformer": 3.03,
     "lightgbm": 3.61,
     "xgboost": 3.56,
     "neural": 4.26,
     "forest": 4.27,
     "linear": 3.85,
-    "average": 3.02,
+    "average": 2.66,
     "nyiso": 3.01,
     "last_week": 10.33
    }
@@ -850,13 +910,14 @@
    "name": "Above 75°F",
    "share_pct": 10,
    "error_pct": {
+    "chronos": 3.39,
     "transformer": 3.43,
     "lightgbm": 4.23,
     "xgboost": 4.4,
     "neural": 4.74,
     "forest": 4.89,
     "linear": 4.01,
-    "average": 3.51,
+    "average": 3.11,
     "nyiso": 3.49,
     "last_week": 12.84
    }

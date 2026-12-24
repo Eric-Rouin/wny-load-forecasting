@@ -1,10 +1,9 @@
 """The models that forecast every day, side by side, and which of them make the headline forecast.
 
-Each gets the same data and weather. All but the transformer are retrained every morning
-(wnyload/models.py); the transformer is loaded from the file wnyload.train_transformer made.
+Each gets the same data and weather. Most are retrained every morning (wnyload/models.py); the two
+that need a graphics card for that are loaded from the files wnyload.train_models made.
 The page's name, color and description for each are in web/src/models.ts.
 """
-MODELS = ("transformer", "lightgbm", "xgboost", "neural", "forest", "linear")
-RETRAINED = tuple(m for m in MODELS if m != "transformer")
-AVERAGE = "average"  # the headline forecast, chosen in experiments/transformer.py
-IN_AVERAGE = ("lightgbm", "transformer")
+MODELS = ("chronos", "transformer", "lightgbm", "xgboost", "neural", "forest", "linear")
+AVERAGE = "average"  # the headline forecast, chosen in experiments/pretrained.py
+IN_AVERAGE = ("chronos", "transformer")

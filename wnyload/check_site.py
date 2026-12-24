@@ -1,9 +1,9 @@
-"""python -m wnyload.check_site [url]  -- is the live site up, with a fresh forecast from every model?
+"""python -m wnyload.check_site [url]  -- is the live site up and current, with a fresh forecast from every model?
 
 GitHub runs this every day (.github/workflows/check-site.yml), an hour or so after the daily job.
 It looks from the outside, as a visitor would, so it also notices when the home server is off or
-its internet connection is down, which the server couldn't report itself. If something is wrong it
-exits with status 1, and GitHub emails the owner of the repository that the check failed.
+its internet connection is down, which the server couldn't report itself. And it notices when the
+page is older than the data it should show. If something is wrong it exits with status 1, and GitHub emails the owner of the repository that the check failed.
 
 It uses only Python's standard library, so there is nothing to install.
 """
@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 import time
 import urllib.request
@@ -43,6 +44,16 @@ def problems(data: dict, now: datetime) -> list[str]:
     return found
 
 
+def page_problems(page: str, data: dict) -> list[str]:
+    """The page says which data format it was built for, and has to match the data file."""
+    found = re.search(r'<meta name="data-format" content="(\d+)"', page)
+    built_for = int(found[1]) if found else None
+    if built_for == data.get("format"):
+        return []
+    return [f"The page and its data don't match (page: {built_for or 'an older version'}, data: {data.get('format') or 'an older version'}). "
+            "On the server, run: docker compose up -d --build web"]
+
+
 def _get(url: str) -> bytes:
     request = urllib.request.Request(url, headers={"User-Agent": "wny-load-site-check"})
     with urllib.request.urlopen(request, timeout=30) as response:
@@ -51,13 +62,15 @@ def _get(url: str) -> bytes:
 
 def check(site: str) -> list[str]:
     """Problems found on the site right now; an empty list if all is well."""
+    loaded = []
     for name, path in (("page", "/"), ("data file", "/data/comparison.json")):
         try:
-            body = _get(site + path)
+            loaded.append(_get(site + path).decode("utf-8", errors="replace"))
         except OSError as exc:  # no connection, a timeout, or an error page
             return [f"The site's {name} can't be loaded ({exc}). The server, Docker or the tunnel may be down."]
     try:
-        return problems(json.loads(body), datetime.now(ZoneInfo(config.LOCAL_TZ)))
+        page, data = loaded[0], json.loads(loaded[1])
+        return page_problems(page, data) + problems(data, datetime.now(ZoneInfo(config.LOCAL_TZ)))
     except (ValueError, KeyError, TypeError, AttributeError) as exc:
         return [f"The site's data file isn't in the expected form ({type(exc).__name__}: {exc})."]
 

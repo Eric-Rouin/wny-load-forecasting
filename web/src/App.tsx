@@ -2,7 +2,7 @@ import { useEffect, useState, type Dispatch, type SetStateAction } from "react";
 import { ErrorChart, HourlyChart, LineKey } from "./charts";
 import { loadComparison, lowest, peak, type Comparison, type Group } from "./data";
 import { clock, longDay, longMonth, mw, pct, relativeDay, runTime, shortDay, shortMonth } from "./format";
-import { color, DEFAULT, FORECASTS, IDS, type Id } from "./models";
+import { color, DEFAULT, FORECASTS, IDS, isDashed, type Id } from "./models";
 
 const GITHUB = "https://github.com/Eric-Rouin/wny-load-forecasting";
 const CHART_DAYS = 60; // most recent scored days to plot
@@ -22,7 +22,7 @@ export function App() {
       <header>
         <h1>Which model best predicts Western New York’s electricity use?</h1>
         <p className="lede">
-          Every morning, six kinds of machine learning model predict how much electricity the Buffalo region will use
+          Every morning, seven machine learning models predict how much electricity the Buffalo region will use
           in each hour of the next day. This page scores them against each other, against what really happened, and
           against the forecast from NYISO, the operator of New York’s power grid.
         </p>
@@ -89,7 +89,7 @@ function Scoreboard({ data }: { data: Comparison }) {
           <tbody>
             {ranked.map((id) => (
               <tr key={id}>
-                <th scope="row"><LineKey color={color(id)} />{FORECASTS[id].name}<small>{FORECASTS[id].kind}</small></th>
+                <th scope="row"><LineKey color={color(id)} dashed={isDashed(id)} />{FORECASTS[id].name}<small>{FORECASTS[id].kind}</small></th>
                 <td><Bar value={past.error_pct[id]!} longest={longest} fill={color(id)} /></td>
                 <td>{typeof liveErrors?.[id] === "number" ? pct(liveErrors[id]) : "Not yet"}</td>
                 <td className="wide-only">{id === "nyiso" ? "–" : past.months_beating_nyiso[id]}</td>
@@ -110,7 +110,7 @@ function Scoreboard({ data }: { data: Comparison }) {
         {live.all_models
           ? "The live column counts only days when every forecast ran, so the comparison is fair."
           : "Live scores appear once a day that every model forecast is over, about two days after the first one."}
-        {live.before && ` Before all six ran together, LightGBM ran alone for ${days(live.before.days)}: it was off by ${pct(live.before.error_pct.lightgbm!)}, and NYISO by ${pct(live.before.error_pct.nyiso!)}.`}
+        {live.before && ` ${live.before.days === 1 ? "On the day" : `Over the ${live.before.days} days`} before all seven ran together, LightGBM was off by ${pct(live.before.error_pct.lightgbm!)} and NYISO by ${pct(live.before.error_pct.nyiso!)}.`}
       </p>
     </section>
   );
@@ -138,7 +138,7 @@ function Picker({ shown, setShown }: { shown: Id[]; setShown: Dispatch<SetStateA
       <div className="buttons">
         {IDS.map((id) => (
           <button key={id} aria-pressed={shown.includes(id)} onClick={() => toggle(id)}>
-            <LineKey color={color(id)} />{FORECASTS[id].name}
+            <LineKey color={color(id)} dashed={isDashed(id)} />{FORECASTS[id].name}
           </button>
         ))}
       </div>
@@ -266,7 +266,7 @@ function Groups({ groups }: { groups: Group[] }) {
           <tbody>
             {IDS.map((id) => (
               <tr key={id}>
-                <th scope="row"><LineKey color={color(id)} />{FORECASTS[id].name}</th>
+                <th scope="row"><LineKey color={color(id)} dashed={isDashed(id)} />{FORECASTS[id].name}</th>
                 {groups.map((g, i) => (
                   <td key={g.name} className={best[i] === id ? "best" : undefined}>{pct(g.error_pct[id]!)}</td>
                 ))}
@@ -296,10 +296,10 @@ function LiveRecord({ data, shown }: { data: Comparison; shown: Id[] }) {
 function Models() {
   return (
     <section>
-      <h2>The six models</h2>
+      <h2>The seven models</h2>
       <p>
-        They get the same electricity, calendar and weather data. The transformer also sees every recent hour, where the
-        others get a few chosen ones, such as the same hour a week ago.
+        They get the same electricity, calendar and weather data. Chronos-2 and the transformer also see every recent
+        hour, where the others get a few chosen ones, such as the same hour a week ago.
       </p>
       <dl>
         {MODELS.map((id) => (
@@ -323,9 +323,9 @@ function About() {
       </p>
       <p>
         At 9:30 each morning, a small home server downloads the latest electricity data and the forecasts of six
-        weather services. It retrains every model except the transformer on every hour since 2018, and all six
-        forecast the next day. The “average of two” combines LightGBM and the transformer. That pair was chosen on
-        earlier data, not on the two years scored here.
+        weather services. It retrains five of the models on every hour since 2018, and all seven forecast the next
+        day. Chronos-2 and the transformer are trained about twice a year instead, on a graphics card. The “average
+        of two” combines those two. That pair was chosen on earlier data, not on the two years scored here.
       </p>
       <p>
         The hardest hours are in the middle of the day, especially in warm weather. Rooftop solar panels lower

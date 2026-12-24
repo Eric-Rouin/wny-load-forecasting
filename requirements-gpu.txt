@@ -1,5 +1,6 @@
-# For training the transformer (wnyload.train_transformer and experiments/transformer.py), in an
-# environment of its own. Running the trained one needs only ordinary PyTorch.
+# For training the transformer and Chronos-2 (wnyload.train_models, experiments/transformer.py and
+# experiments/pretrained.py), in an environment of its own. Running the trained ones needs only
+# ordinary PyTorch. `experiments.pretrained tune` also needs peft.
 #
 # PyTorch comes first, from the index for your graphics card. This is what was used here (AMD
 # Radeon RX 7900 XT, Windows 11, Python 3.12, driver 26.12.1):
@@ -8,4 +9,5 @@
 #   .venv-gpu\Scripts\pip install -r requirements-gpu.txt
 # For other cards, see pytorch.org or AMD's PyTorch page. AMD cards also appear as "cuda".
 -r requirements.txt
-torch>=2.4
+torch>=2.7
+chronos-forecasting>=3.0,<4

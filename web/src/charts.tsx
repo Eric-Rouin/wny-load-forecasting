@@ -2,16 +2,16 @@ import type { ReactNode } from "react";
 import { Area, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import type { ByForecast, Hour } from "./data";
 import { clock, mw, pct } from "./format";
-import { color, FORECASTS, type Id } from "./models";
+import { color, FORECASTS, isDashed, type Id } from "./models";
 
-type Series = { key: string; name: string; color: string; note?: string };
+type Series = { key: string; name: string; color: string; dashed?: boolean; note?: string };
 const RANGE = { name: "Likely range", color: "var(--average-range)", low: "low_mw", high: "high_mw" };
 const ACTUAL = { key: "actual_mw", name: "Actual", color: "var(--ink)" };
 
 const seriesOf = (ids: Id[], notes?: ByForecast): Series[] =>
   ids.map((id) => {
     const note = notes?.[id];
-    return { key: id, name: FORECASTS[id].name, color: color(id), note: typeof note === "number" ? pct(note) : undefined };
+    return { key: id, name: FORECASTS[id].name, color: color(id), dashed: isDashed(id), note: typeof note === "number" ? pct(note) : undefined };
   });
 
 const AXIS = { tickLine: false, tick: { fill: "var(--ink-2)", fontSize: 12 } } as const;
@@ -59,7 +59,7 @@ function TimeChart({ title, rows, series, ticks, yTicks, label, format, axisForm
       {title && <figcaption>{title}</figcaption>}
       <ul className="legend">
         {series.map((s) => (
-          <li key={s.key}><LineKey color={s.color} />{s.name}{s.note && <strong>{s.note}</strong>}</li>
+          <li key={s.key}><LineKey color={s.color} dashed={s.dashed} />{s.name}{s.note && <strong>{s.note}</strong>}</li>
         ))}
         {band && <li><BandKey color={band.color} />{band.name}</li>}
       </ul>
@@ -79,7 +79,7 @@ function TimeChart({ title, rows, series, ticks, yTicks, label, format, axisForm
                   <div className="tooltip">
                     <p>{label(row)}</p>
                     {series.map((s) => (
-                      <div key={s.key}><LineKey color={s.color} /><strong>{cell(row, s.key, format)}</strong> {s.name}</div>
+                      <div key={s.key}><LineKey color={s.color} dashed={s.dashed} /><strong>{cell(row, s.key, format)}</strong> {s.name}</div>
                     ))}
                     {band && edges(row) && <div><BandKey color={band.color} /><strong>{bandCell(row)}</strong> {band.name.toLowerCase()}</div>}
                     {extra && <div className="tooltip-extra">{cell(row, extra.key, extra.format)}</div>}
@@ -92,7 +92,7 @@ function TimeChart({ title, rows, series, ticks, yTicks, label, format, axisForm
             )}
             {series.map((s) => (
               <Line key={s.key} dataKey={s.key} name={s.name} stroke={s.color} strokeWidth={2} type="linear"
-                strokeLinecap="round" strokeLinejoin="round" isAnimationActive={false}
+                strokeDasharray={s.dashed ? "6 5" : undefined} strokeLinecap={s.dashed ? "butt" : "round"} strokeLinejoin="round" isAnimationActive={false}
                 dot={false} activeDot={{ r: 5, fill: s.color, stroke: "var(--surface)", strokeWidth: 2 }} />
             ))}
           </ComposedChart>
@@ -128,8 +128,9 @@ function TimeChart({ title, rows, series, ticks, yTicks, label, format, axisForm
   );
 }
 
-export function LineKey({ color }: { color: string }): ReactNode {
-  return <span className="line-key" style={{ background: color }} aria-hidden="true" />;
+export function LineKey({ color, dashed }: { color: string; dashed?: boolean }): ReactNode {
+  const background = dashed ? `repeating-linear-gradient(90deg, ${color} 0 6px, transparent 6px 10px)` : color;
+  return <span className="line-key" style={{ background }} aria-hidden="true" />;
 }
 
 function BandKey({ color }: { color: string }): ReactNode {

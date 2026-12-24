@@ -3,11 +3,12 @@
 **Live dashboard: [wny-load.ericrouin.com](https://wny-load.ericrouin.com)**
 
 Which kind of model best forecasts hourly electricity demand for **NYISO Zone A (West)**, the
-Buffalo region, one day ahead? Six of them, from linear regression to a
-[PyTorch transformer trained on a graphics card](#a-transformer), forecast every day and are scored
+Buffalo region, one day ahead? Seven of them, from linear regression to a
+[PyTorch transformer](#a-transformer) and a [large pretrained model](#a-pretrained-model) fine-tuned on
+a graphics card, forecast every day and are scored
 against each other, simple baselines and NYISO's own published forecast. A self-updating site,
 hosted on a home server, shows them side by side: on two years of past data, and live. The average
-of the best two beat NYISO's forecast in the two-year test: 2.73% average error against 3.06%.
+of the best two beat NYISO's forecast in the two-year test: 2.47% average error against 3.06%.
 
 ## The problem
 
@@ -37,9 +38,9 @@ degree hours, 24-hour mean temperature.
 before that month's first forecast, then forecasts the whole month. Results are reported
 over the last 24 complete months on hours where every model has a forecast.
 
-**Live forecasts.** All six models forecast every day (`wnyload/lineup.py`). Five are retrained every
-morning. The transformer is trained on a PC with a graphics card about twice a year and only run on
-the server. The headline forecast is the average of LightGBM and the transformer, and its likely
+**Live forecasts.** All seven models forecast every day (`wnyload/lineup.py`). Five are retrained every
+morning. Chronos-2 and the transformer are trained on a PC with a graphics card about twice a year and
+only run on the server. The headline forecast is the average of those two, and its likely
 range comes from its own errors over the last 60 days. If a model can't run, the others carry on and
 the site says which one is missing.
 
@@ -56,9 +57,9 @@ python -m wnyload.run_backtest    # features, walk-forward backtest, report and 
 python -m wnyload.forecast        # forecast tomorrow, saved to reports/forecasts/
 ```
 
-`python -m wnyload.forecast --day 2026-10-22` forecasts a past day with LightGBM trained only on
+`python -m wnyload.forecast --day 2026-10-22` forecasts a past day with models trained only on
 data before 9 AM the day before, so it can be checked against the actual load. The saved
-transformer is left out of days it has already trained on. `python -m wnyload.charts` redraws the backtest charts
+transformer and Chronos-2 are left out of days they have already trained on. `python -m wnyload.charts` redraws the backtest charts
 without re-running the backtest.
 
 The model comparison:
@@ -79,30 +80,34 @@ python -m experiments.transformer test          # about 30 minutes on a Radeon R
 python -m experiments.transformer report
 ```
 
-The past-data numbers on the site come from the holiday experiment, which tests all six models with
-the final inputs:
+The past-data numbers on the site come from the holiday experiment, which tests six models with the
+final inputs, and from the one with the pretrained model, whose steps are at the top of
+`experiments/pretrained.py`:
 
 ```bash
 python -m experiments.holiday_effects test              # five models, about half an hour
 python -m experiments.holiday_effects test transformer  # on the graphics card, about 50 minutes
 python -m experiments.holiday_effects report
+python -m experiments.pretrained report
 python -m experiments.site_comparison
 ```
 
-The pretrained model has a few more steps, listed at the top of `experiments/pretrained.py`.
+### Retraining the two large models
 
-### Retraining the transformer
-
-`models/transformer.pt` is in the repository, so nothing needs training to run the forecast. To
-make a new one, about twice a year, on a PC with a graphics card:
+Nothing needs training to run the forecast. `models/transformer.pt` is in the repository. The
+fine-tuned Chronos-2 is too large for that (239 MB), so it is attached to a
+[release](https://github.com/Eric-Rouin/wny-load-forecasting/releases), and the first forecast downloads
+it and checks it against the checksum in `models/chronos-2.json`. To make new ones, about twice a year,
+on a PC with a graphics card:
 
 ```bash
-python -m wnyload.train_transformer             # about 4 minutes on a Radeon RX 7900 XT
+python -m wnyload.train_models                  # about 15 minutes on a Radeon RX 7900 XT
 ```
 
-It first replays the last 60 days with the weather forecasts of the time. If the new version does
-clearly worse than the current file, it saves nothing. Commit the two files it writes to `models/`,
-then pull and rebuild on the server.
+It first replays the last 60 days with the weather forecasts of the time. If a new version does
+clearly worse than the current file, it saves nothing. Publish the release it describes, commit the
+files it writes to `models/`, then pull and rebuild on the server. On Windows it stops itself if the
+computer runs low on memory.
 
 ### Daily job
 
@@ -131,7 +136,8 @@ docker compose run --rm daily
 
 `data/` and `reports/` are mounted from the host, so downloaded data and the live
 forecast history survive rebuilds. The image installs the exact package versions in
-`requirements-lock.txt` and `requirements-lock-torch.txt`, and includes the trained transformer. After `git pull`, run `docker compose build daily` again.
+the `requirements-lock*.txt` files, and includes the trained transformer. The whole job takes about a
+minute and 1.2 GB of memory. After `git pull`, run `docker compose build daily` again.
 
 To run it every morning on Windows, create a Task Scheduler task that runs at 9:30 AM
 with arguments `compose run --rm daily` and *Start in* set to this folder. For the program,
@@ -180,8 +186,9 @@ pytest                            # about 10 seconds
 ### Knowing when it breaks
 
 Every morning at 10:23, GitHub Actions visits the public site (`.github/workflows/check-site.yml`) and
-runs `python -m wnyload.check_site`, which fails if the site doesn't load, tomorrow's forecast isn't
-there, the daily job reported an error or a model is missing. GitHub then emails me. It runs on GitHub
+runs `python -m wnyload.check_site`, which fails if the site doesn't load, the page is older than its
+data, tomorrow's forecast isn't there, the daily job reported an error or a model is missing. GitHub
+then emails me. It runs on GitHub
 because a home server that is off, or offline, can't report that itself. The same command works on any
 computer.
 
@@ -227,7 +234,8 @@ before:
 
 | Forecast | MAPE | Compared with NYISO (95% range) | Months better than NYISO |
 |---|---|---|---|
-| Average of LightGBM and the transformer | **2.73%** | −0.50 to −0.16 | 16 of 24 |
+| Average of Chronos-2 and the transformer | **2.47%** | −0.75 to −0.43 | 22 of 24 |
+| Chronos-2, fine-tuned | 2.66% | −0.57 to −0.23 | 18 |
 | Transformer | 2.75% | −0.48 to −0.15 | 16 |
 | NYISO day-ahead forecast | 3.06% | | |
 | XGBoost | 3.24% | −0.02 to +0.39 | 8 |
@@ -237,18 +245,18 @@ before:
 | Neural network (feed-forward) | 3.89% | +0.53 to +1.13 | 4 |
 | Same hour last week | 7.89% | +4.10 to +5.61 | 0 |
 
-NYISO is best in summer, the average of two in fall, and the transformer in winter and spring. The
-order isn't fixed, either. From December 3 to 22, 2026, with every model trained on data through
-December 2 (and before the [holiday fix](#holidays-arent-all-alike)), the average of two was still first (4.37%), but linear regression (4.43%) beat the transformer (4.85%), and NYISO was
-last (5.11%). Twenty days is short, and two of them had a sudden drop in demand that every forecast
-missed. That is why the site keeps a live score next to the past-data one.
+The average of two is best in every season, though below 20 °F Chronos-2 alone is slightly better.
+Recent weeks have been harder for every forecast: from October 25 to December 23, 2026, with models
+trained on data up to that point, the average of two was still first (3.27%), but LightGBM (3.52%) was
+level with Chronos-2 (3.56%) and the transformer (3.57%), and NYISO was last (3.81%). That is why the
+site keeps a live score next to the past-data one.
 
 The rest of this section is how it got there. In short: a
 [calendar trend](#what-fixed-the-first-version-solar-or-just-time),
-[six weather services instead of one](#better-weather-forecasts), a [transformer](#a-transformer) and
-a better [description of holidays](#holidays-arent-all-alike). The sections before that last one used
-a simpler description, so some of their numbers differ slightly from the table above. A
-[pretrained model](#a-pretrained-model) does better still, but isn't live yet.
+[six weather services instead of one](#better-weather-forecasts), a [transformer](#a-transformer), a
+better [description of holidays](#holidays-arent-all-alike) and a
+[pretrained model](#a-pretrained-model). The sections before the holidays used a simpler description of
+them, so some of their numbers differ slightly from the table above.
 
 ### LightGBM alone
 
@@ -485,7 +493,7 @@ again every six months. Inputs and settings were chosen on months before the tes
 | Fine-tuned Chronos-2, LightGBM and the transformer | 2.06% | 2.53% | 20 |
 | Chronos-2 as downloaded, LightGBM and the transformer | 2.13% | 2.56% | 21 |
 | Fine-tuned Chronos-2 | 2.16% | 2.66% | 18 |
-| LightGBM and the transformer (the live forecast) | 2.23% | 2.73% | 16 |
+| LightGBM and the transformer (the headline forecast before) | 2.23% | 2.73% | 16 |
 | Transformer | 2.35% | 2.75% | 16 |
 | Chronos-2 as downloaded | 2.55% | 2.99% | 13 |
 | NYISO | | 3.06% | |
@@ -494,13 +502,14 @@ again every six months. Inputs and settings were chosen on months before the tes
 - **Without any training on Buffalo, it beat LightGBM** and was level with NYISO (95% range of the
   difference −0.25 to +0.12).
 - **Fine-tuning made it the best single model,** though its lead over the transformer is small.
-- **Averaged with the transformer, it is the best forecast here:** 0.26 points better than the live one
-  (95% range 0.18 to 0.34). That pair also came first on the earlier months.
+- **Averaged with the transformer, it is the best forecast here:** 0.26 points better than the headline
+  forecast before it (95% range 0.18 to 0.34). That pair also came first on the earlier months.
 - **It hadn't seen the answers.** Chronos-2 came out in October 2025. From November 2025 on, the pair
-  still leads by as much: 2.56%, against 2.89% for the live forecast and 3.19% for NYISO.
+  still leads by as much: 2.56%, against 2.89% for the forecast before it and 3.19% for NYISO.
 
-Forecasting a day takes about 2 seconds on an ordinary processor, so a server without a graphics card
-could run it. It isn't in the live job yet.
+Forecasting a day takes a few seconds on an ordinary processor, so the server runs it without a graphics
+card. The published file stores the weights at half precision, which halves its size and moved a day's
+forecast by at most 0.14 MW.
 
 ### How sure is the forecast?
 
@@ -519,7 +528,7 @@ the time (`experiments/forecast_ranges.py`):
   time. It was weakest in summer and winter, and held 81% of the time above 25 °C.
 
 Those tests used LightGBM. Around the live forecast, the average of two models, the same 90% range
-held 87% of the time and is narrower: 187 MW wide on average, against 218 MW. Until the live job
+held 87% of the time and is narrower: 170 MW wide on average, against 218 MW. Until the live job
 has 60 days of errors of its own, the rest come from replaying recent days
 (`models/replayed_errors.csv`).
 
@@ -547,8 +556,8 @@ and `reports/model_tuning.csv`. The other experiments' are in
 
 1. ~~First backtest and error analysis~~ (done; see Results)
 2. Feature and model improvements: ~~account for growing rooftop solar~~ (done; see Results),
-   ~~better weather input~~, ~~a transformer and forecast ranges in the live job~~
-   and ~~a better description of holidays~~ (done)
+   ~~better weather input~~, ~~a transformer and forecast ranges in the live job~~,
+   ~~a better description of holidays~~ and ~~a pretrained model~~ (done)
 3. ~~Daily job: fetch data, forecast tomorrow, score yesterday~~ (done: `wnyload.daily`,
    in Docker, scheduled on a home server)
 4. ~~Compare kinds of model, help them follow changes in demand, and try a transformer~~ (done;

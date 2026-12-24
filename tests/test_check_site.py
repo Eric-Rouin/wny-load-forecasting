@@ -14,9 +14,11 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from wnyload import check_site, config
+from wnyload import check_site, config, dashboard_data
 
-GOOD = {"run_at": "2026-12-23 09:31:03 EST", "ok": True, "forecast": {"day": "2026-12-24", "missing": []}}
+GOOD = {"format": 2, "run_at": "2026-12-23 09:31:03 EST", "ok": True, "forecast": {"day": "2026-12-24", "missing": []}}
+
+PAGE = '<meta name="data-format" content="2" /><title>WNY</title>'
 
 
 def _at(day: int, hour: int) -> datetime:
@@ -48,6 +50,23 @@ def test_each_problem_is_named(data: dict, day: int, expected: str) -> None:
     assert len(found) == 1 and expected in found[0]
 
 
+@pytest.mark.parametrize("page, data, fits", [
+    (PAGE, GOOD, True),
+    ("<title>WNY</title>", GOOD, False),
+    (PAGE, _changed(format=3), False),
+    (PAGE, {k: v for k, v in GOOD.items() if k != "format"}, False),
+    ("<title>WNY</title>", {}, True),
+], ids=["same", "page from before formats", "older page", "older data", "both from before formats"])
+def test_the_page_has_to_match_its_data(page: str, data: dict, fits: bool) -> None:
+    found = check_site.page_problems(page, data)
+    assert found == [] if fits else "don't match" in found[0]
+
+
+def test_the_page_in_this_repository_matches_the_daily_job() -> None:
+    page = (config.ROOT / "web" / "index.html").read_text(encoding="utf-8")
+    assert check_site.page_problems(page, {"format": dashboard_data.FORMAT}) == []
+
+
 class _Quiet(SimpleHTTPRequestHandler):
     def log_message(self, *args) -> None:
         pass
@@ -57,7 +76,7 @@ class _Quiet(SimpleHTTPRequestHandler):
 def site(tmp_path: Path) -> Iterator[tuple[str, Path]]:
     """A local site whose data file is missing until a test writes it."""
     (tmp_path / "data").mkdir()
-    (tmp_path / "index.html").write_text("<title>WNY</title>")
+    (tmp_path / "index.html").write_text(PAGE)
     server = ThreadingHTTPServer(("127.0.0.1", 0), partial(_Quiet, directory=str(tmp_path)))
     threading.Thread(target=server.serve_forever, daemon=True).start()
     yield f"http://127.0.0.1:{server.server_port}", tmp_path / "data" / "comparison.json"
@@ -83,7 +102,8 @@ def test_passes_on_a_healthy_site(site, monkeypatch, capsys) -> None:
     ("<html>not data</html>", "isn't in the expected form"),
     ("[]", "isn't in the expected form"),
     (json.dumps(_changed(day="2020-01-01")), "newest forecast is for 2020-01-01"),
-], ids=["no data file", "not JSON", "wrong shape", "stale"])
+    (json.dumps(_changed(day="2099-01-01", format=3)), "don't match (page: 2, data: 3)"),
+], ids=["no data file", "not JSON", "wrong shape", "stale", "old page"])
 def test_fails_and_says_why(site, monkeypatch, capsys, tmp_path, content, expected) -> None:
     url, file = site
     if content is not None:

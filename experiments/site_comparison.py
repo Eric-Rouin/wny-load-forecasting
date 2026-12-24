@@ -3,8 +3,9 @@
 Scores every model the daily job runs on the same 24 months, overall and by month, hour of day,
 season and temperature, into reports/site_comparison.json, which the daily job passes to the page.
 Also saves every hour of the test to reports/test_forecasts.csv, for wnyload/mcp_server.py.
-The predictions come from `python -m experiments.holiday_effects test`: a walk-forward test with
-the six-service weather forecasts that were available the day before.
+The predictions come from `python -m experiments.holiday_effects test`, and for Chronos-2 from
+`python -m experiments.pretrained test`: a walk-forward test with the six-service weather forecasts
+that were available the day before.
 """
 from __future__ import annotations
 
@@ -17,6 +18,7 @@ from wnyload import config, dashboard_data, data_nyiso, lineup, ranges
 from .forecast_ranges import _recent_quantile
 from .holiday_effects import CHOICE, saved
 from .model_comparison import range_of_difference
+from .pretrained import tested
 from .weather_sources import TABLE_ACTUAL, TABLE_DAY_AHEAD, _table
 
 HOURS = config.REPORTS / "test_forecasts.csv"
@@ -28,7 +30,7 @@ TEMPERATURES = {"Below 20°F": (-99, 20), "20 to 40°F": (20, 40), "40 to 60°F"
 
 def predictions() -> tuple[pd.DataFrame, pd.Series]:
     """Every forecast on the hours that all of them have, and the actual load."""
-    p = pd.DataFrame({m: saved("test", m, CHOICE) for m in lineup.MODELS})
+    p = pd.DataFrame({m: tested() if m == "chronos" else saved("test", m, CHOICE) for m in lineup.MODELS})
     p[lineup.AVERAGE] = p[list(lineup.IN_AVERAGE)].mean(axis=1)
     load = data_nyiso.load_actuals()
     p["nyiso"] = data_nyiso.load_nyiso_forecast(1, since=p.index[0].date())

@@ -15,7 +15,7 @@ demand without having to learn it.
 
 Training needs, in practice, a graphics card (requirements-gpu.txt); forecasting takes under a
 second on any processor. Settings were chosen by experiments/transformer.py on months before
-the test period. wnyload/train_transformer.py makes the file the live job uses.
+the test period. wnyload/train_models.py makes the file the live job uses.
 """
 from __future__ import annotations
 

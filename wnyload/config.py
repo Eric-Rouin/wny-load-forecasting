@@ -7,7 +7,10 @@ ROOT = Path(__file__).resolve().parents[1]
 DATA_RAW = ROOT / "data" / "raw"
 DATA_PROCESSED = ROOT / "data" / "processed"
 REPORTS = ROOT / "reports"
-TRANSFORMER = ROOT / "models" / "transformer.pt"  # made by wnyload.train_transformer
+TRANSFORMER = ROOT / "models" / "transformer.pt"  # made by wnyload.train_models
+CHRONOS = ROOT / "models" / "chronos-2.json"  # likewise; where to get the fine-tuned Chronos-2
+CHRONOS_FILES = ROOT / "data" / "models"  # and where it is kept
+CHRONOS_ORIGINAL = DATA_RAW / "experiments" / "chronos-2"  # as Amazon published it, for training
 REPLAYED_ERRORS = ROOT / "models" / "replayed_errors.csv"  # likewise; see wnyload/ranges.py
 
 # NYISO load zone A ("West"): Buffalo / Western New York.

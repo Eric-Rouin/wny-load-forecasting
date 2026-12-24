@@ -1,18 +1,24 @@
 // Everything the page says about each forecast. The ids match wnyload/lineup.py.
 
-export type Id = "average" | "transformer" | "lightgbm" | "xgboost" | "neural" | "forest" | "linear" | "nyiso";
+export type Id = "average" | "chronos" | "transformer" | "lightgbm" | "xgboost" | "neural" | "forest" | "linear" | "nyiso";
 
 /** What sets each one apart. Colors are in styles.css; each forecast keeps its own everywhere. */
 export const FORECASTS: Record<Id, { name: string; kind: string; about: string }> = {
   average: {
     name: "Average of two",
-    kind: "LightGBM and the transformer",
+    kind: "Chronos-2 and the transformer",
     about: "",
   },
   nyiso: {
     name: "NYISO",
     kind: "The grid operator’s own forecast",
     about: "",
+  },
+  chronos: {
+    name: "Chronos-2",
+    kind: "Large pretrained model, fine-tuned",
+    about:
+      "Amazon’s forecasting model with 120 million parameters. It learned from many thousands of other time series before it ever saw Buffalo, then was fine-tuned on this data on a graphics card. It reads the last 12 weeks before each forecast.",
   },
   transformer: {
     name: "Transformer",
@@ -52,4 +58,6 @@ export const FORECASTS: Record<Id, { name: string; kind: string; about: string }
 
 export const IDS = Object.keys(FORECASTS) as Id[];
 export const color = (id: Id) => `var(--${id})`;
-export const DEFAULT: Id[] = ["average", "nyiso", "transformer", "lightgbm"];
+/** NYISO is the benchmark, not one of the models, so its line is gray and dashed. */
+export const isDashed = (id: Id) => id === "nyiso";
+export const DEFAULT: Id[] = ["average", "nyiso", "chronos", "transformer"];

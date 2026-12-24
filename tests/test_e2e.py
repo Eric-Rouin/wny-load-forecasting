@@ -29,13 +29,14 @@ WEB = Path(__file__).resolve().parent.parent / "web"
 NOW = "2026-12-23T15:00:00Z"  # what the browser thinks the time is
 FIRST_DAY, SCORED_DAYS, TOMORROW = "2026-12-19", ["2026-12-20", "2026-12-21", "2026-12-22"], "2026-12-24"
 
-# How far each made-up forecast is from the actual load in every hour. The average of LightGBM
+# How far each made-up forecast is from the actual load in every hour. The average of Chronos-2
 # and the transformer is then 1% too low.
-MISS = {"transformer": 0.02, "lightgbm": -0.04, "xgboost": 0.03, "neural": 0.05, "forest": 0.06, "linear": 0.07}
+MISS = {"chronos": -0.04, "transformer": 0.02, "lightgbm": -0.025, "xgboost": 0.03, "neural": 0.05, "forest": 0.06, "linear": 0.07}
 NYISO_MISS = 0.045
-LIVE_ORDER = ["Average of two", "Transformer", "XGBoost", "LightGBM", "NYISO",
+LIVE_ORDER = ["Average of two", "Transformer", "LightGBM", "XGBoost", "Chronos-2", "NYISO",
               "Neural network", "Random forest", "Linear regression"]
-NAMES = {"average": "Average of two", "nyiso": "NYISO", "transformer": "Transformer", "lightgbm": "LightGBM",
+NAMES = {"average": "Average of two", "nyiso": "NYISO", "chronos": "Chronos-2",
+         "transformer": "Transformer", "lightgbm": "LightGBM",
          "xgboost": "XGBoost", "neural": "Neural network", "forest": "Random forest", "linear": "Linear regression"}
 
 
@@ -156,11 +157,11 @@ def test_scoreboard_ranks_by_past_and_live(live_server: str, page, data: dict) -
     board.get_by_role("button", name="Rank by live results").click()
     expect(names).to_contain_text([*LIVE_ORDER, "Same hour last week"])
     expect(rows.nth(0)).to_contain_text("1.00%")
-    expect(rows.nth(4)).to_contain_text("4.50%")
+    expect(rows.nth(5)).to_contain_text("4.50%")
 
     # 3. Only days when every model ran count, and the day before that is reported apart
     expect(board.get_by_role("columnheader", name="Live")).to_contain_text("3 days")
-    expect(board).to_contain_text("LightGBM ran alone for 1 day: it was off by 4.00%, and NYISO by 4.50%")
+    expect(board).to_contain_text("On the day before all seven ran together, LightGBM was off by 2.50% and NYISO by 4.50%")
 
 
 def test_forecast_and_last_day_numbers(live_server: str, page) -> None:
@@ -176,7 +177,7 @@ def test_forecast_and_last_day_numbers(live_server: str, page) -> None:
     forecast.get_by_text("Show as a table").click()
     expect(forecast.locator("tbody tr")).to_have_count(24)
     expect(forecast.locator("tbody tr").nth(17).locator("th, td")).to_have_text(
-        ["5 PM", "1,723 MW", "1,818 MW", "1,775 MW", "1,670 MW", "1,673–1,773 MW", "47°F"])
+        ["5 PM", "1,723 MW", "1,818 MW", "1,670 MW", "1,775 MW", "1,673–1,773 MW", "47°F"])
 
     # 3. Pointing at the chart reads out that hour
     forecast.locator(".plot").hover()
@@ -198,7 +199,7 @@ def test_picker_changes_every_chart(live_server: str, page) -> None:
     expect(legends).to_have_count(4)  # tomorrow, the last day, by month, live results
 
     # 1. Four forecasts are on at first
-    expect(picker.locator("button[aria-pressed=true]")).to_have_text(["Average of two", "NYISO", "Transformer", "LightGBM"])
+    expect(picker.locator("button[aria-pressed=true]")).to_have_text(["Average of two", "NYISO", "Chronos-2", "Transformer"])
     expect(legends.filter(has_text="XGBoost")).to_have_count(0)
 
     # 2. Turning one on adds it to all four charts
@@ -211,7 +212,7 @@ def test_picker_changes_every_chart(live_server: str, page) -> None:
     expect(legends.first).not_to_contain_text("Likely range")
 
     # 4. The last one can't be turned off
-    for name in ("NYISO", "Transformer", "LightGBM", "XGBoost"):
+    for name in ("NYISO", "Chronos-2", "Transformer", "XGBoost"):
         picker.get_by_role("button", name=name).click()
     expect(picker.locator("button[aria-pressed=true]")).to_have_text(["XGBoost"])
 
@@ -242,7 +243,7 @@ def test_notices_when_something_is_wrong(live_server: str, page, data: dict) -> 
     page.route("**/data/comparison.json", lambda route: route.fulfill(status=404))
     page.goto(live_server)
     expect(page.get_by_role("alert")).to_contain_text("The forecasts couldn’t be loaded")
-    expect(page.get_by_role("heading", name="The six models")).to_be_visible()
+    expect(page.get_by_role("heading", name="The seven models")).to_be_visible()
 
     # 2. A model that didn't run, and a daily job that hit a problem
     broken = json.loads(json.dumps(data))

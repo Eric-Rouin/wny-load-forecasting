@@ -38,7 +38,8 @@ KEEP_SECONDS = 300  # how long to reuse the live file before loading it again
 FEW_DAYS = 30
 
 FORECASTS = {
-    lineup.AVERAGE: "Average of LightGBM and the transformer; the site's headline forecast",
+    lineup.AVERAGE: "Average of Chronos-2 and the transformer; the site's headline forecast",
+    "chronos": "Chronos-2, Amazon's pretrained forecasting model (120 million parameters), fine-tuned on this data on a graphics card about twice a year",
     "transformer": "PyTorch transformer that reads the last three days hour by hour; trained on a graphics card about twice a year",
     "lightgbm": "Boosted decision trees (LightGBM); retrained every morning",
     "xgboost": "Boosted decision trees (XGBoost); retrained every morning",
@@ -48,7 +49,7 @@ FORECASTS = {
     "nyiso": "The grid operator's own day-ahead forecast; the benchmark to beat",
     "last_week": "Baseline, not a model: the load at the same hour one week earlier (past data only)",
 }
-Forecast = Literal["average", "transformer", "lightgbm", "xgboost", "neural", "forest", "linear", "nyiso", "last_week"]
+Forecast = Literal["average", "chronos", "transformer", "lightgbm", "xgboost", "neural", "forest", "linear", "nyiso", "last_week"]
 Start = Annotated[date | None, Field(description="First day to include, YYYY-MM-DD. Leave out for the earliest.")]
 End = Annotated[date | None, Field(description="Last day to include, YYYY-MM-DD. Leave out for the latest.")]
 
@@ -60,7 +61,7 @@ server = MCPServer(
     "wny-load",
     title="Western New York load forecast",
     instructions=(
-        "Hourly day-ahead electricity demand forecasts for NYISO Zone A (West, the Buffalo region) from six "
+        "Hourly day-ahead electricity demand forecasts for NYISO Zone A (West, the Buffalo region) from seven "
         "models, and how well each did against NYISO's own forecast. Loads are in megawatts (MW), times are "
         "local Buffalo time, and 'hour' is the hour's start (17 means 5 to 6 PM). Error is the mean absolute "
         "percentage error, so lower is better. 'past_data' is a two-year test on past data with the weather "

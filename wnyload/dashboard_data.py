@@ -16,6 +16,9 @@ import pandas as pd
 
 from . import config, lineup
 
+# Raise this, and data-format in web/index.html, when the page must change to read the file.
+# wnyload/check_site.py raises the alarm if the live page and its data don't match.
+FORMAT = 2
 FORECASTS = (lineup.AVERAGE, *lineup.MODELS, "nyiso")
 PUBLIC = config.REPORTS / "live" / "public"
 BACKTEST = config.REPORTS / "site_comparison.json"  # written by experiments.site_comparison
@@ -89,12 +92,11 @@ def _errors(row: pd.Series, stat: str, digits: int) -> dict:
 def _live(scores: pd.DataFrame) -> dict:
     """Average errors on the days when every forecast has a score, so they can be compared.
 
-    Days from before all the models ran are summed up apart, as LightGBM against NYISO.
+    Days from before all the models ran are summed up apart, as LightGBM, the first one, against NYISO.
     """
     mape = scores[[f"{n}_mape_pct" for n in FORECASTS]].set_axis(list(FORECASTS), axis=1).astype(float)
     same = mape.dropna()
-    before = mape[mape[[m for m in lineup.MODELS if m != "lightgbm"]].isna().all(axis=1)]
-    before = before[["lightgbm", "nyiso"]].dropna()
+    before = (mape.loc[:same.index[0]].iloc[:-1] if len(same) else mape)[["lightgbm", "nyiso"]].dropna()
 
     def average(m: pd.DataFrame) -> dict | None:
         return {"days": len(m), "error_pct": m.mean().round(2).to_dict()} if len(m) else None
@@ -117,7 +119,7 @@ def build(folder: Path, load: pd.Series, nyiso_latest: pd.Series, scores: pd.Dat
     if scored:
         last_scored = {**scored[-1], "error_mw": _errors(scores.iloc[-1], "mae_mw", 0),
                        "hours": _hours(frames[scored[-1]["day"]])}
-    return {"run_at": run_at, "ok": ok, "forecast": _latest(*list(frames.items())[-1]) if frames else None,
+    return {"format": FORMAT, "run_at": run_at, "ok": ok, "forecast": _latest(*list(frames.items())[-1]) if frames else None,
             "last_scored": last_scored, "scores": scored, "live": _live(scores), "past_data": _backtest()}
 
 

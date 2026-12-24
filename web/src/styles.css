@@ -10,13 +10,14 @@
   /* One color per forecast. This order keeps neighbors apart for color-blind readers too. */
   --average: #257de0;
   --average-range: #d6e6fa;
-  --nyiso: #f47230;
+  --chronos: #f47230;
   --transformer: #00b894;
   --lightgbm: #f2a600;
   --xgboost: #ee7fac;
   --neural: #008a17;
   --forest: #6a4ce2;
   --linear: #ec4647;
+  --nyiso: #7d7d7d; /* the benchmark: gray and dashed */
   font: 17px/1.55 system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
 }
 @media (prefers-color-scheme: dark) {
@@ -30,13 +31,14 @@
     --link: #84b9f3;
     --average: #338ced;
     --average-range: #22364d;
-    --nyiso: #e76624;
+    --chronos: #e76624;
     --transformer: #00a888;
     --lightgbm: #d28e05;
     --xgboost: #e24d8b;
     --neural: #0aac23;
     --forest: #9887ef;
     --linear: #eb6263;
+    --nyiso: #949494;
   }
 }
 

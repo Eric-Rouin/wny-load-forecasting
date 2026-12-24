@@ -25,7 +25,7 @@ import numpy as np
 import pandas as pd
 from dateutil.easter import easter
 
-from wnyload import config, data_nyiso, lineup, models
+from wnyload import config, data_nyiso, models
 from wnyload.features import FEATURES, HOLIDAY_INPUTS
 
 from .demand_drift import DEV_MONTHS
@@ -34,6 +34,8 @@ from .solar_and_trend import CACHE, MONTHS
 from .weather_sources import FOLDER, TABLE_ACTUAL, TABLE_DAY_AHEAD
 
 SAVED = CACHE / "holidays"
+# The live models at the time, and the two averaged in the headline forecast
+MODELS, PAIR = ("transformer", "lightgbm", "xgboost", "neural", "forest", "linear"), ("lightgbm", "transformer")
 CHOOSE_MONTHS = pd.period_range("2020-11", "2024-10", freq="M")
 QUICK = ("lightgbm", "linear")
 YEARS = range(2017, 2029)
@@ -217,23 +219,23 @@ def confirm(model: str) -> None:
 
 
 def test(names: list[str]) -> None:
-    for model in names or [m for m in lineup.MODELS if m != "transformer"]:
+    for model in names or [m for m in MODELS if m != "transformer"]:
         for version in ("one flag", CHOICE):
             saved("test", model, version, MONTHS, TABLE_DAY_AHEAD)
         print(model, "done", flush=True)
 
 
 def report() -> None:
-    old, new = (pd.DataFrame({m: saved("test", m, v) for m in lineup.MODELS}) for v in ("one flag", CHOICE))
+    old, new = (pd.DataFrame({m: saved("test", m, v) for m in MODELS}) for v in ("one flag", CHOICE))
     nyiso = data_nyiso.load_nyiso_forecast(1, since=MONTHS[0].start_time.date()).reindex(old.index)
     load = data_nyiso.load_actuals().reindex(old.index)
     tables = {}
-    for m in (lineup.AVERAGE, *lineup.MODELS):
-        pair = [d[list(lineup.IN_AVERAGE)].mean(axis=1, skipna=False) if m == lineup.AVERAGE else d[m] for d in (old, new)]
+    for m in ("average", *MODELS):
+        pair = [d[list(PAIR)].mean(axis=1, skipna=False) if m == "average" else d[m] for d in (old, new)]
         p = pd.DataFrame({"one flag": pair[0], CHOICE: pair[1], "nyiso": nyiso})
         tables[m] = compare(p, "one flag")
         print(f"\n{m}\n{tables[m].to_string()}")
-        if m == lineup.AVERAGE:
+        if m == "average":
             daily = p.sub(load, axis=0).groupby(local_days(p.index)).mean()
             print("\nAverage of two, forecast minus actual (MW)")
             print(daily[[VERSIONS[CHOICE][0].get(d, 0) > 0 or d in PUBLIC for d in daily.index.date]].round().to_string())

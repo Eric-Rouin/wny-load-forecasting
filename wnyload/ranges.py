@@ -4,7 +4,7 @@ The range is the forecast plus the usual spread of its own recent errors at that
 the simplest of the methods in experiments/forecast_ranges.py and the best one there. It learns
 from the last DAYS days that have errors. Live forecasts provide them once they can be scored;
 until there are enough, the rest come from config.REPLAYED_ERRORS, forecasts of recent days
-replayed by wnyload.train_transformer with only what was known at the time.
+replayed by wnyload.train_models with only what was known at the time.
 """
 from __future__ import annotations
 

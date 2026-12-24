@@ -1,5 +1,6 @@
-# Everything the live forecast needs with all its models. Without these two packages, it leaves out
+# Everything the live forecast needs with all its models. Without these packages, it leaves out
 # the models that use them.
 -r requirements.txt
 xgboost>=3
-torch>=2.4
+torch>=2.7
+chronos-forecasting>=3.0,<4
