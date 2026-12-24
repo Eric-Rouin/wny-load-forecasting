@@ -1,0 +1,30 @@
+# Looks at the live site every morning, after the daily job. If this fails, GitHub emails whoever
+# last changed the schedule below. It runs here, not on the home server, so that it still works
+# when the server is off. GitHub pauses schedules after 60 days without activity in the repository:
+# turn it back on under Actions, "Check the live site".
+name: Check the live site
+
+on:
+  schedule:
+    - cron: "23 10 * * *"
+      timezone: "America/New_York"
+  workflow_dispatch:  # a button on GitHub, to check right now
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Check the live site
+        run: python -m wnyload.check_site

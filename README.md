@@ -89,6 +89,8 @@ python -m experiments.holiday_effects report
 python -m experiments.site_comparison
 ```
 
+The pretrained model has a few more steps, listed at the top of `experiments/pretrained.py`.
+
 ### Retraining the transformer
 
 `models/transformer.pt` is in the repository, so nothing needs training to run the forecast. To
@@ -175,6 +177,14 @@ npm ci --prefix web
 pytest                            # about 10 seconds
 ```
 
+### Knowing when it breaks
+
+Every morning at 10:23, GitHub Actions visits the public site (`.github/workflows/check-site.yml`) and
+runs `python -m wnyload.check_site`, which fails if the site doesn't load, tomorrow's forecast isn't
+there, the daily job reported an error or a model is missing. GitHub then emails me. It runs on GitHub
+because a home server that is off, or offline, can't report that itself. The same command works on any
+computer.
+
 ### Asking an AI assistant
 
 `wnyload/mcp_server.py` is an [MCP](https://modelcontextprotocol.io) server: it lets an assistant such
@@ -237,7 +247,8 @@ The rest of this section is how it got there. In short: a
 [calendar trend](#what-fixed-the-first-version-solar-or-just-time),
 [six weather services instead of one](#better-weather-forecasts), a [transformer](#a-transformer) and
 a better [description of holidays](#holidays-arent-all-alike). The sections before that last one used
-a simpler description, so some of their numbers differ slightly from the table above.
+a simpler description, so some of their numbers differ slightly from the table above. A
+[pretrained model](#a-pretrained-model) does better still, but isn't live yet.
 
 ### LightGBM alone
 
@@ -460,6 +471,37 @@ average had already evened out part of the two models' holiday errors. And not e
 New Year's Eve went from about right to 40 to 60 MW too low, and Good Friday 2026 was still 171 MW too
 high.
 
+### A pretrained model
+
+Every model above learned only from Buffalo. [Chronos-2](https://huggingface.co/amazon/chronos-2)
+(Amazon, 120 million parameters) learned from many thousands of other time series, and forecasts a new
+one by reading its recent past. I gave it three months of hourly load, weather and calendar
+(`experiments/pretrained.py`), first as downloaded, then fine-tuned on this data on the graphics card,
+again every six months. Inputs and settings were chosen on months before the test:
+
+| | Two years before the test, actual weather | Test, day-ahead weather | Test months better than NYISO |
+|---|---|---|---|
+| Fine-tuned Chronos-2 and the transformer, averaged | **2.05%** | **2.47%** | 22 of 24 |
+| Fine-tuned Chronos-2, LightGBM and the transformer | 2.06% | 2.53% | 20 |
+| Chronos-2 as downloaded, LightGBM and the transformer | 2.13% | 2.56% | 21 |
+| Fine-tuned Chronos-2 | 2.16% | 2.66% | 18 |
+| LightGBM and the transformer (the live forecast) | 2.23% | 2.73% | 16 |
+| Transformer | 2.35% | 2.75% | 16 |
+| Chronos-2 as downloaded | 2.55% | 2.99% | 13 |
+| NYISO | | 3.06% | |
+| LightGBM | 2.57% | 3.26% | 8 |
+
+- **Without any training on Buffalo, it beat LightGBM** and was level with NYISO (95% range of the
+  difference −0.25 to +0.12).
+- **Fine-tuning made it the best single model,** though its lead over the transformer is small.
+- **Averaged with the transformer, it is the best forecast here:** 0.26 points better than the live one
+  (95% range 0.18 to 0.34). That pair also came first on the earlier months.
+- **It hadn't seen the answers.** Chronos-2 came out in October 2025. From November 2025 on, the pair
+  still leads by as much: 2.56%, against 2.89% for the live forecast and 3.19% for NYISO.
+
+Forecasting a day takes about 2 seconds on an ordinary processor, so a server without a graphics card
+could run it. It isn't in the live job yet.
+
 ### How sure is the forecast?
 
 A single number hides the uncertainty, so I tested ways to add a range that should hold 90% of
@@ -486,8 +528,8 @@ ten worst days in `reports/worst_days.csv`. The experiment's are in
 `reports/solar_experiment.csv`, and the model comparison's in `reports/model_comparison.csv`
 and `reports/model_tuning.csv`. The other experiments' are in
 `reports/site_comparison.json` (what the site shows), `reports/test_forecasts.csv` (every hour of it),
-`reports/drift_*.csv`, `reports/holidays_*.csv`, `reports/weather_*.csv`, `reports/transformer_*.csv` and
-`reports/ranges_*.csv`.
+`reports/drift_*.csv`, `reports/holidays_*.csv`, `reports/weather_*.csv`, `reports/transformer_*.csv`,
+`reports/pretrained_*.csv` and `reports/ranges_*.csv`.
 
 ## Known limitations
 

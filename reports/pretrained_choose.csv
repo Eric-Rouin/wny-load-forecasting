@@ -1,0 +1,12 @@
+version,error_pct,bias_mw
+"load only, 11 months",4.477,-3.8
+"weather, 11 months",2.937,-2.5
+"weather and calendar, 11 months",3.014,-3.1
+"temperature and calendar, 11 months",3.321,-2.9
+"everything, 11 months",2.699,-4.7
+"everything, 3 months",2.722,-8.9
+"weather and calendar, 3 months",2.948,-10.1
+"weather and calendar, 3 weeks",3.108,-7.1
+lightgbm,2.573,-0.8
+transformer,2.227,2.1
+average,2.168,0.6

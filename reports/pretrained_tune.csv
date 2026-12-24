@@ -1,0 +1,24 @@
+version,error_pct,bias_mw
+as downloaded,2.551,-3.4
+light,2.491,-2.4
+"light, faster",2.309,-4.5
+full,2.206,-6.9
+"full, faster",2.164,-9.1
+lightgbm,2.573,-2.6
+transformer,2.354,0.6
+average,2.229,-1.0
+as downloaded + transformer,2.184,-1.4
+as downloaded + LightGBM,2.261,-3.0
+as downloaded + LightGBM + transformer,2.126,-1.8
+light + transformer,2.163,-0.9
+light + LightGBM,2.25,-2.5
+light + LightGBM + transformer,2.12,-1.5
+"light, faster + transformer",2.109,-1.9
+"light, faster + LightGBM",2.207,-3.6
+"light, faster + LightGBM + transformer",2.097,-2.2
+full + transformer,2.065,-3.2
+full + LightGBM,2.159,-4.8
+full + LightGBM + transformer,2.066,-3.0
+"full, faster + transformer",2.045,-4.2
+"full, faster + LightGBM",2.144,-5.8
+"full, faster + LightGBM + transformer",2.055,-3.7
