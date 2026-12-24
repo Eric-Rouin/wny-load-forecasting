@@ -56,11 +56,15 @@ def main() -> None:
     pred = pd.DataFrame({"LightGBM alone": lightgbm.predict(then.loc[fresh.index, FEATURES])}, index=fresh.index)
     pred["new recipe + LightGBM"] = (fresh + pred["LightGBM alone"]) / 2
     if config.TRANSFORMER.exists():
-        current = Transformer.load(config.TRANSFORMER, device="cuda")
-        if current.trained_through <= past.index[-1] + pd.Timedelta(days=1):
-            pred["current file + LightGBM"] = (current.predict(then, days) + pred["LightGBM alone"]) / 2
+        try:
+            current = Transformer.load(config.TRANSFORMER, device="cuda")
+        except ValueError as exc:  # the model inputs have changed since
+            print(f"The current file isn't compared: {exc}")
         else:
-            print("The current file has already trained on some of the check days, so it isn't compared.")
+            if current.trained_through <= past.index[-1] + pd.Timedelta(days=1):
+                pred["current file + LightGBM"] = (current.predict(then, days) + pred["LightGBM alone"]) / 2
+            else:
+                print("The current file has already trained on some of the check days, so it isn't compared.")
     pred["NYISO"] = data_nyiso.load_nyiso_forecast(1).reindex(pred.index)
     both = pred.assign(actual=load.reindex(pred.index)).dropna()
     actual = both.pop("actual")

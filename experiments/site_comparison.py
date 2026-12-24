@@ -1,48 +1,35 @@
-"""python -m experiments.site_comparison test|report  -- the past-data numbers on the website.
+"""python -m experiments.site_comparison  -- the past-data numbers on the website.
 
-Puts every model the daily job runs through the same 24-month walk-forward test, with the
-six-service weather forecasts that were available the day before.
-
-  test    forecasts with the models that weather_sources.py and transformer.py haven't already
-          run on that weather, and saves the predictions
-  report  scores all of them on the same hours, overall and by month, hour of day, season and
-          temperature, into reports/site_comparison.json, which the daily job passes to the page
+Scores every model the daily job runs on the same 24 months, overall and by month, hour of day,
+season and temperature, into reports/site_comparison.json, which the daily job passes to the page.
+The predictions come from `python -m experiments.holiday_effects test`: a walk-forward test with
+the six-service weather forecasts that were available the day before.
 """
 from __future__ import annotations
 
 import json
-import sys
-import time
 
 import pandas as pd
 
 from wnyload import config, dashboard_data, data_nyiso, lineup, ranges
 
 from .forecast_ranges import _recent_quantile
+from .holiday_effects import CHOICE, saved
 from .model_comparison import range_of_difference
-from .solar_and_trend import MONTHS
-from .weather_sources import FOLDER, TABLE_ACTUAL, TABLE_DAY_AHEAD, _table, predict
+from .weather_sources import TABLE_ACTUAL, _table
 
-NOT_YET_RUN = ("linear", "xgboost", "forest")
 SEASONS = {"Winter": (12, 1, 2), "Spring": (3, 4, 5), "Summer": (6, 7, 8), "Fall": (9, 10, 11)}
 # Degrees Fahrenheit, from the weather that happened
 TEMPERATURES = {"Below 20°F": (-99, 20), "20 to 40°F": (20, 40), "40 to 60°F": (40, 60),
                 "60 to 75°F": (60, 75), "Above 75°F": (75, 199)}
 
 
-def test() -> None:
-    for model in NOT_YET_RUN:
-        started = time.perf_counter()
-        predict(TABLE_ACTUAL, [TABLE_DAY_AHEAD], MONTHS, model).to_parquet(FOLDER / f"test_{model}.parquet")
-        print(f"{model}: {time.perf_counter() - started:.0f} s", flush=True)
-
-
 def predictions() -> tuple[pd.DataFrame, pd.Series]:
     """Every forecast on the hours that all of them have, and the actual load."""
-    p = pd.DataFrame({m: pd.read_parquet(FOLDER / f"test_{m}.parquet")[TABLE_DAY_AHEAD] for m in lineup.MODELS})
+    p = pd.DataFrame({m: saved("test", m, CHOICE) for m in lineup.MODELS})
     p[lineup.AVERAGE] = p[list(lineup.IN_AVERAGE)].mean(axis=1)
     load = data_nyiso.load_actuals()
-    p["nyiso"] = data_nyiso.load_nyiso_forecast(1)
+    p["nyiso"] = data_nyiso.load_nyiso_forecast(1, since=p.index[0].date())
     p["last_week"] = load.shift(7 * 24)
     p = p.dropna()
     return p, load.reindex(p.index)
@@ -85,7 +72,4 @@ def report() -> None:
 
 
 if __name__ == "__main__":
-    commands = {"test": test, "report": report}
-    if len(sys.argv) != 2 or sys.argv[1] not in commands:
-        raise SystemExit(__doc__)
-    commands[sys.argv[1]]()
+    report()

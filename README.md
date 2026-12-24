@@ -28,7 +28,7 @@ had finished by then, so the backtest never sees information the model wouldn't 
 | NYISO `isolf` | NYISO's own load forecast | Benchmark to beat |
 | Open-Meteo archive / forecast | Hourly Buffalo (KBUF) weather; forecasts are the average of six weather services | Weather features |
 
-**Features:** hour, day of week, season, holidays, years since 2018; load from the same hour 1 day (when
+**Features:** hour, day of week, season, how much of a holiday it is, years since 2018; load from the same hour 1 day (when
 known), 2 days and 7 days earlier, last observed load, mean load two days earlier;
 temperature, humidity, dew point, cloud cover, wind, solar radiation, heating and cooling
 degree hours, 24-hour mean temperature.
@@ -77,8 +77,16 @@ experiment:
 python -m experiments.weather_sources download  # then: choose, test
 python -m experiments.transformer test          # about 30 minutes on a Radeon RX 7900 XT
 python -m experiments.transformer report
-python -m experiments.site_comparison test      # the other models, on the same weather: 5 minutes
-python -m experiments.site_comparison report    # the past-data numbers on the site
+```
+
+The past-data numbers on the site come from the holiday experiment, which tests all six models with
+the final inputs:
+
+```bash
+python -m experiments.holiday_effects test              # five models, about half an hour
+python -m experiments.holiday_effects test transformer  # on the graphics card, about 50 minutes
+python -m experiments.holiday_effects report
+python -m experiments.site_comparison
 ```
 
 ### Retraining the transformer
@@ -159,26 +167,27 @@ before:
 
 | Forecast | MAPE | Compared with NYISO (95% range) | Months better than NYISO |
 |---|---|---|---|
-| Average of LightGBM and the transformer | **2.73%** | −0.51 to −0.16 | 16 of 24 |
-| Transformer | 2.82% | −0.40 to −0.07 | 16 |
+| Average of LightGBM and the transformer | **2.73%** | −0.50 to −0.16 | 16 of 24 |
+| Transformer | 2.75% | −0.48 to −0.15 | 16 |
 | NYISO day-ahead forecast | 3.06% | | |
-| LightGBM | 3.26% | 0.00 to +0.40 | 7 |
-| XGBoost | 3.29% | +0.03 to +0.44 | 8 |
-| Linear regression | 3.57% | +0.31 to +0.72 | 5 |
-| Random forest | 3.87% | +0.59 to +1.03 | 5 |
-| Neural network (feed-forward) | 3.99% | +0.63 to +1.24 | 4 |
+| XGBoost | 3.24% | −0.02 to +0.39 | 8 |
+| LightGBM | 3.26% | 0.00 to +0.40 | 8 |
+| Linear regression | 3.52% | +0.25 to +0.67 | 5 |
+| Random forest | 3.85% | +0.57 to +1.02 | 5 |
+| Neural network (feed-forward) | 3.89% | +0.53 to +1.13 | 4 |
 | Same hour last week | 7.89% | +4.10 to +5.61 | 0 |
 
-NYISO is best in summer. The average of two leads in fall and winter, and ties with the transformer in
-spring. The order isn't fixed, either.
-From December 3 to 22, 2026, with every model trained on data through December 2, the average of two
-was still first (4.37%), but linear regression (4.43%) beat the transformer (4.85%), and NYISO was
+NYISO is best in summer, the average of two in fall, and the transformer in winter and spring. The
+order isn't fixed, either. From December 3 to 22, 2026, with every model trained on data through
+December 2 (and before the [holiday fix](#holidays-arent-all-alike)), the average of two was still first (4.37%), but linear regression (4.43%) beat the transformer (4.85%), and NYISO was
 last (5.11%). Twenty days is short, and two of them had a sudden drop in demand that every forecast
 missed. That is why the site keeps a live score next to the past-data one.
 
 The rest of this section is how it got there. In short: a
 [calendar trend](#what-fixed-the-first-version-solar-or-just-time),
-[six weather services instead of one](#better-weather-forecasts) and a [transformer](#a-transformer).
+[six weather services instead of one](#better-weather-forecasts), a [transformer](#a-transformer) and
+a better [description of holidays](#holidays-arent-all-alike). The sections before that last one used
+a simpler description, so some of their numbers differ slightly from the table above.
 
 ### LightGBM alone
 
@@ -369,8 +378,37 @@ LightGBM that is still retrained monthly, a transformer 10 to 12 months old scor
 2.73% with one retrained every month. So it can be trained now and then on a PC with a graphics
 card, while the home server, which has none, only runs it.
 
-**A weak spot is Christmas Eve.** No feature marks it as a half-holiday, and the average forecast ran
-83 MW too high in 2024 and 129 MW too high in 2025.
+### Holidays aren't all alike
+
+The models used to get one yes/no flag for New York's public holidays. Christmas looked the same to
+them as Lincoln's Birthday, and Christmas Eve looked like any other day: the average forecast ran 83 MW
+too high on it in 2024 and 129 MW in 2025. So I measured how far demand really dropped on each special
+day from 2018 to October 2024 (`experiments/holiday_effects.py`), against a model that knew of no
+holidays:
+
+| Days | Average change in demand | Now counts as |
+|---|---|---|
+| Thanksgiving and the day after, Christmas, New Year's Day, Memorial Day, July 4, Labor Day | −5 to −11% | 1 |
+| Christmas Eve, New Year's Eve, Good Friday, Easter | −3 to −4% | 0.5 |
+| December 26 to 30 | −1%, −2% on weekdays | 0.25 |
+| Juneteenth, Columbus Day, Veterans Day, Election Day and the other public holidays | −2 to +1% | 0 |
+
+The models also get this number for 1, 2 and 7 days earlier, since the load on a holiday is a poor
+guide to an ordinary day. LightGBM and linear regression both did best with this version, out of six,
+on the four years before the test. On the last two of those, the transformer went from 2.41% to 2.35%
+and the average of it and LightGBM from 2.30% to 2.23%. Then the test, by kind of day:
+
+| | Half holidays (8 days) | Big holidays (15) | Other public holidays (16) | All 730 days |
+|---|---|---|---|---|
+| Transformer | 6.14% → 3.97% | 4.05% → 3.46% | 3.70% → 2.59% | 2.82% → **2.75%** |
+| LightGBM | 5.66% → 5.45% | 3.94% → 3.21% | 3.87% → 3.91% | 3.26% → 3.26% |
+| Average of the two | 5.64% → 4.39% | 3.13% → 2.97% | 3.03% → 2.95% | 2.73% → **2.73%** |
+
+It fixed what it was meant to: the average forecast was 7 MW too low on Christmas Eve 2024, and 72 MW
+too high in 2025. The headline number didn't move, though, because special days are few and the
+average had already evened out part of the two models' holiday errors. And not every day got better:
+New Year's Eve went from about right to 40 to 60 MW too low, and Good Friday 2026 was still 171 MW too
+high.
 
 ### How sure is the forecast?
 
@@ -398,7 +436,7 @@ ten worst days in `reports/worst_days.csv`. The experiment's are in
 `reports/solar_experiment.csv`, and the model comparison's in `reports/model_comparison.csv`
 and `reports/model_tuning.csv`. The other experiments' are in
 `reports/site_comparison.json` (what the site shows),
-`reports/drift_*.csv`, `reports/weather_*.csv`, `reports/transformer_*.csv` and
+`reports/drift_*.csv`, `reports/holidays_*.csv`, `reports/weather_*.csv`, `reports/transformer_*.csv` and
 `reports/ranges_*.csv`.
 
 ## Known limitations

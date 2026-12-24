@@ -1,0 +1,15 @@
+model,version,all,Dec 26-30,big holiday,half holiday,minor holiday,other days,soon after one,vs
+lightgbm,one flag,2.908,2.803,5.133,3.543,3.359,2.815,3.143,
+lightgbm,big holidays only,2.851,2.949,4.052,3.636,2.838,2.798,3.015,"-0.057 [-0.088, -0.028]"
+lightgbm,big and half,2.826,3.201,4.077,2.412,2.834,2.778,3.022,"-0.082 [-0.114, -0.051]"
+lightgbm,"big, half and Christmas week",2.804,2.839,4.1,2.545,2.884,2.759,2.966,"-0.104 [-0.141, -0.069]"
+lightgbm,"big and half, recent days too",2.819,3.226,4.073,2.74,2.828,2.776,2.888,"-0.089 [-0.125, -0.054]"
+lightgbm,"big, half and Christmas week, recent days too",2.798,2.942,4.016,2.644,2.887,2.766,2.75,"-0.110 [-0.152, -0.070]"
+lightgbm,days,1461.0,19.0,33.0,14.0,36.0,1269.0,90.0,
+linear,one flag,3.256,2.859,4.802,3.344,4.717,3.121,4.072,
+linear,big holidays only,3.231,2.927,4.49,3.357,2.98,3.153,4.013,"-0.025 [-0.064, +0.010]"
+linear,big and half,3.226,2.938,4.475,3.94,2.985,3.143,3.981,"-0.030 [-0.070, +0.007]"
+linear,"big, half and Christmas week",3.22,2.941,4.425,3.92,2.992,3.14,3.937,"-0.036 [-0.078, +0.001]"
+linear,"big and half, recent days too",3.179,3.11,4.267,4.198,2.995,3.134,3.337,"-0.077 [-0.121, -0.036]"
+linear,"big, half and Christmas week, recent days too",3.165,2.885,4.235,4.022,3.0,3.13,3.263,"-0.090 [-0.133, -0.050]"
+linear,days,1461.0,19.0,33.0,14.0,36.0,1269.0,90.0,

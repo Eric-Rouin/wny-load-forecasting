@@ -7,17 +7,43 @@ a weather *forecast* (see data_weather.py for the caveat).
 """
 from __future__ import annotations
 
+from datetime import date, timedelta
+
+import holidays
 import numpy as np
 import pandas as pd
+from dateutil.easter import easter
 
 from . import config
 
-try:
-    import holidays
-except ImportError:  # optional dependency
-    holidays = None
-
 BASE_TEMP_C = 18.3  # 65 F, the usual heating/cooling degree base
+
+# The public holidays that really lower demand, by 5-11%. On the others, such as Columbus Day and
+# Juneteenth, demand is about normal, so they count as ordinary days.
+BIG_HOLIDAYS = {"New Year's Day", "Memorial Day", "Independence Day", "Labor Day", "Thanksgiving Day", "Christmas Day"}
+
+
+def holiday_sizes(years: range) -> dict[date, float]:
+    """How much of a holiday each special day is, from 0 (ordinary) to 1.
+
+    Days off for a big holiday, and the day after Thanksgiving, count as 1. Christmas Eve, New
+    Year's Eve, Good Friday and Easter lower demand about half as much, and the days between
+    Christmas and New Year a little. Measured in experiments/holiday_effects.py.
+    """
+    sizes = {}
+    for y in years:
+        sizes |= {date(y, 12, d): 0.25 for d in range(26, 31)}
+        sizes |= {d: 0.5 for d in (date(y, 12, 24), date(y, 12, 31), easter(y), easter(y) - timedelta(days=2))}
+    for day, names in holidays.country_holidays("US", subdiv="NY", years=years).items():
+        names = {n.replace(" (observed)", "") for n in names.split("; ")}
+        if names & BIG_HOLIDAYS:
+            sizes[day] = 1.0
+        if "Thanksgiving Day" in names:
+            sizes[day + timedelta(days=1)] = 1.0
+    return sizes
+
+
+HOLIDAY_INPUTS = {"holiday": 0, "holiday_d1": 1, "holiday_d2": 2, "holiday_d7": 7}  # days before the target
 
 
 def build_table(load: pd.Series, weather: pd.DataFrame) -> pd.DataFrame:
@@ -41,11 +67,11 @@ def build_table(load: pd.Series, weather: pd.DataFrame) -> pd.DataFrame:
     df["doy_sin"] = np.sin(2 * np.pi * doy / 365.25)
     df["doy_cos"] = np.cos(2 * np.pi * doy / 365.25)
     df["is_weekend"] = (wall.dayofweek >= 5).astype(int)
-    if holidays is not None:
-        hol = holidays.country_holidays("US", subdiv="NY", years=range(wall.year.min(), wall.year.max() + 1))
-        df["is_holiday"] = pd.Index(wall.date).isin(list(hol.keys())).astype(int)
-    else:
-        df["is_holiday"] = 0
+    # Also for the days that the load inputs below come from: a load from a holiday is a poor guide
+    # to an ordinary day, and the other way around.
+    sizes = holiday_sizes(range(wall.year.min() - 1, wall.year.max() + 1))
+    for name, back in HOLIDAY_INPUTS.items():
+        df[name] = [sizes.get(d, 0.0) for d in (day - pd.Timedelta(days=back)).date]
 
     # Load lags that are always known at issue time (D-1, ISSUE_HOUR).
     df["load_same_hour_d2"] = load.shift(48)
@@ -86,8 +112,9 @@ def build_table(load: pd.Series, weather: pd.DataFrame) -> pd.DataFrame:
 
 
 FEATURES = [
-    "hour", "dow", "month", "years", "doy_sin", "doy_cos", "is_weekend", "is_holiday",
+    "hour", "dow", "month", "years", "doy_sin", "doy_cos", "is_weekend",
     "load_same_hour_d1", "load_same_hour_d2", "load_same_hour_d7",
     "load_last_known", "load_mean_d2",
     *config.WEATHER_VARS, "hdd", "cdd", "temp_mean_24h", "temp_x_hour_cdd",
+    *HOLIDAY_INPUTS,
 ]
