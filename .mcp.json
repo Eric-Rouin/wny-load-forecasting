@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "wny-load": {
+      "command": "${WNYLOAD_PYTHON:-.venv/Scripts/python.exe}",
+      "args": ["-m", "wnyload.mcp_server"]
+    }
+  }
+}

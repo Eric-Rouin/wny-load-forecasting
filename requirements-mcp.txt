@@ -1,0 +1,5 @@
+# For the MCP server alone (wnyload/mcp_server.py): it reads results, so it needs none of the models.
+mcp>=2.4,<3
+pandas>=2.1
+requests>=2.31
+holidays>=0.50

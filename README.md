@@ -160,6 +160,41 @@ need to be opened.
 
 ![Example forecast](reports/figures/example_forecast.png)
 
+### Asking an AI assistant
+
+`wnyload/mcp_server.py` is an [MCP](https://modelcontextprotocol.io) server: it lets an assistant such
+as Claude look up this project's real numbers to answer questions like "Which model does best on hot
+days?" or "What went wrong on Good Friday 2026?".
+
+| Tool | What it returns |
+|---|---|
+| `list_models` | Each forecast, its error so far, and which dates have data |
+| `get_forecast` | One day's hourly forecasts from every model, with the actual load once it's known |
+| `compare_models` | Average errors over any period, also by month, season, weekday, hour or temperature |
+| `get_worst_days` | The biggest misses, with the weather, holidays and NYISO's error on the same days |
+
+The tools only read. Past-data answers come from `reports/test_forecasts.csv`, every hour of the
+two-year test, and live ones from the file the website loads, so it works on any computer. The two are
+always labeled and never averaged together.
+
+```bash
+python -m venv .venv
+.venv\Scripts\pip install -r requirements-mcp.txt
+```
+
+- **Claude Code:** open this folder. `.mcp.json` is picked up in a new session, which asks before
+  using it. Outside Windows, set `WNYLOAD_PYTHON` to `.venv/bin/python` first.
+- **Claude Desktop:** add this under `mcpServers` in `claude_desktop_config.json` (Settings >
+  Developer > Edit Config), with this folder's full path in both places, and restart the app:
+
+```json
+"wny-load": {
+  "command": "C:\\path\\to\\wny-load-forecasting\\.venv\\Scripts\\python.exe",
+  "args": ["-m", "wnyload.mcp_server"],
+  "env": {"PYTHONPATH": "C:\\path\\to\\wny-load-forecasting"}
+}
+```
+
 ## Results
 
 Test on November 2024 to October 2026, 17,520 hours, with the weather forecasts available the day
@@ -435,7 +470,7 @@ Full numbers: `reports/backtest_metrics.json`, `reports/backtest_monthly_mape.cs
 ten worst days in `reports/worst_days.csv`. The experiment's are in
 `reports/solar_experiment.csv`, and the model comparison's in `reports/model_comparison.csv`
 and `reports/model_tuning.csv`. The other experiments' are in
-`reports/site_comparison.json` (what the site shows),
+`reports/site_comparison.json` (what the site shows), `reports/test_forecasts.csv` (every hour of it),
 `reports/drift_*.csv`, `reports/holidays_*.csv`, `reports/weather_*.csv`, `reports/transformer_*.csv` and
 `reports/ranges_*.csv`.
 
@@ -455,10 +490,11 @@ and `reports/model_tuning.csv`. The other experiments' are in
 
 1. ~~First backtest and error analysis~~ (done; see Results)
 2. Feature and model improvements: ~~account for growing rooftop solar~~ (done; see Results),
-   ~~better weather input~~, ~~a transformer and forecast ranges in the live job~~ (done). Next: tell
-   the models about Christmas Eve
+   ~~better weather input~~, ~~a transformer and forecast ranges in the live job~~
+   and ~~a better description of holidays~~ (done)
 3. ~~Daily job: fetch data, forecast tomorrow, score yesterday~~ (done: `wnyload.daily`,
    in Docker, scheduled on a home server)
 4. ~~Compare kinds of model, help them follow changes in demand, and try a transformer~~ (done;
    see Results)
 5. ~~Dashboard~~ (done: `web/`, published from the home server through Cloudflare Tunnel)
+6. ~~Let an AI assistant look up forecasts and scores~~ (done: `wnyload/mcp_server.py`)

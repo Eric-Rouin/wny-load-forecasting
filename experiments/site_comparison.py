@@ -2,6 +2,7 @@
 
 Scores every model the daily job runs on the same 24 months, overall and by month, hour of day,
 season and temperature, into reports/site_comparison.json, which the daily job passes to the page.
+Also saves every hour of the test to reports/test_forecasts.csv, for wnyload/mcp_server.py.
 The predictions come from `python -m experiments.holiday_effects test`: a walk-forward test with
 the six-service weather forecasts that were available the day before.
 """
@@ -16,8 +17,9 @@ from wnyload import config, dashboard_data, data_nyiso, lineup, ranges
 from .forecast_ranges import _recent_quantile
 from .holiday_effects import CHOICE, saved
 from .model_comparison import range_of_difference
-from .weather_sources import TABLE_ACTUAL, _table
+from .weather_sources import TABLE_ACTUAL, TABLE_DAY_AHEAD, _table
 
+HOURS = config.REPORTS / "test_forecasts.csv"
 SEASONS = {"Winter": (12, 1, 2), "Spring": (3, 4, 5), "Summer": (6, 7, 8), "Fall": (9, 10, 11)}
 # Degrees Fahrenheit, from the weather that happened
 TEMPERATURES = {"Below 20°F": (-99, 20), "20 to 40°F": (20, 40), "40 to 60°F": (40, 60),
@@ -40,7 +42,10 @@ def report() -> None:
     ape = p.sub(y, axis=0).abs().div(y, axis=0) * 100
     local = p.index.tz_convert(config.LOCAL_TZ)
     month = local.tz_localize(None).to_period("M")
-    fahrenheit = _table(TABLE_ACTUAL)["temperature_2m"].reindex(p.index) * 9 / 5 + 32
+    fahrenheit, expected = (_table(t)["temperature_2m"].reindex(p.index) * 9 / 5 + 32
+                            for t in (TABLE_ACTUAL, TABLE_DAY_AHEAD))
+    hours = p.assign(actual=y, temp_f=fahrenheit, forecast_temp_f=expected).round(1)
+    hours.rename_axis("hour_utc").to_csv(HOURS, date_format="%Y-%m-%dT%H:%MZ", lineterminator="\n")
 
     def by(groups: dict[str, pd.Series]) -> list[dict]:
         return [{"name": name, "share_pct": round(float(g.mean() * 100)), "error_pct": ape[g].mean().round(2).to_dict()}
