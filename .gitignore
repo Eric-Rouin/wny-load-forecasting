@@ -4,6 +4,7 @@ reports/forecasts/
 *.log
 __pycache__/
 *.pyc
+.pytest_cache/
 .venv/
 .venv-gpu/
 .ipynb_checkpoints/

@@ -160,6 +160,21 @@ need to be opened.
 
 ![Example forecast](reports/figures/example_forecast.png)
 
+### Testing the page
+
+`tests/test_e2e.py` checks the site in a real browser with [Playwright](https://playwright.dev). It makes
+up a few days of forecasts whose errors are known exactly, scores them and writes the page's data with
+the daily job's own code, builds the page, and then clicks through it in headless Chromium: the rankings,
+tomorrow's numbers, the model buttons, the past-data views, every warning message, and the layout on a
+phone. GitHub Actions runs the tests on every push (`.github/workflows/ci.yml`).
+
+```bash
+pip install -r requirements-test.txt
+playwright install chromium
+npm ci --prefix web
+pytest                            # about 10 seconds
+```
+
 ### Asking an AI assistant
 
 `wnyload/mcp_server.py` is an [MCP](https://modelcontextprotocol.io) server: it lets an assistant such
