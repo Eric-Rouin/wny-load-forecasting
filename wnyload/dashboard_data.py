@@ -18,7 +18,8 @@ from . import config, lineup
 
 # Raise this, and data-format in web/index.html, when the page must change to read the file.
 # wnyload/check_site.py raises the alarm if the live page and its data don't match.
-FORMAT = 2
+FORMAT = 3
+HISTORY_DAYS = 365  # finished days to publish hour by hour; the daily scores go back to the start
 FORECASTS = (lineup.AVERAGE, *lineup.MODELS, "nyiso")
 PUBLIC = config.REPORTS / "live" / "public"
 BACKTEST = config.REPORTS / "site_comparison.json"  # written by experiments.site_comparison
@@ -74,6 +75,21 @@ def _hours(f: pd.DataFrame) -> list[dict]:
     ]
 
 
+def _finished_day(day: str, f: pd.DataFrame) -> dict:
+    """A live forecast whose day is over, as one list per line to keep a year of them small."""
+    made = [n for n in FORECASTS if f[n].notna().any()]
+    near = f[["low_mw", "high_mw"]].where(f[lineup.AVERAGE].notna())  # the range belongs to today's average
+    return {
+        "day": day,
+        "hour": [int(h) for h in f.index.tz_convert(config.LOCAL_TZ).hour],  # as in _hours
+        "actual_mw": [_number(v) for v in f["actual_mw"]],
+        "forecast_mw": {n: [_number(v) for v in f[n]] for n in made},
+        "low_mw": [_number(v) for v in near["low_mw"]],
+        "high_mw": [_number(v) for v in near["high_mw"]],
+        "temp_f": [_number(v) for v in f["temperature_f"]],
+    }
+
+
 def _latest(day: str, f: pd.DataFrame) -> dict:
     """The newest forecast, whose headline is the average unless one of its models didn't run."""
     peak = f["forecast_mw"].idxmax()
@@ -115,12 +131,9 @@ def build(folder: Path, load: pd.Series, nyiso_latest: pd.Series, scores: pd.Dat
     frames = {str(forecast_day_of(p)): read_forecast(p, load, nyiso_latest)
               for p in sorted(folder.glob("forecast_*.csv"))}
     scored = [{"day": str(row["day"]), "error_pct": _errors(row, "mape_pct", 2)} for _, row in scores.iterrows()]
-    last_scored = None
-    if scored:
-        last_scored = {**scored[-1], "error_mw": _errors(scores.iloc[-1], "mae_mw", 0),
-                       "hours": _hours(frames[scored[-1]["day"]])}
+    history = [_finished_day(s["day"], frames[s["day"]]) for s in scored[-HISTORY_DAYS:]]
     return {"format": FORMAT, "run_at": run_at, "ok": ok, "forecast": _latest(*list(frames.items())[-1]) if frames else None,
-            "last_scored": last_scored, "scores": scored, "live": _live(scores), "past_data": _backtest()}
+            "history": history, "scores": scored, "live": _live(scores), "past_data": _backtest()}
 
 
 def write(data: dict, folder: Path = PUBLIC) -> Path:

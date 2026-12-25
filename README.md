@@ -147,9 +147,9 @@ Task Scheduler can't find plain `docker` when Docker Desktop is installed for on
 ### Dashboard
 
 `web/` is a React and TypeScript page (built with Vite, charts by Recharts) that compares
-the models: a scoreboard, tomorrow's forecasts, how the last finished day went, and when each model
-does well (by month, hour, season and temperature). One row of buttons picks the models in every
-chart. There is no API or database: the page loads the one JSON file the daily job
+the models: tomorrow's forecasts, past live forecasts against the actual demand (up to a year), a scoreboard, and when each model
+does well (by month, hour, season and temperature). Tabs on top of each graph turn models on and off;
+it opens with the most accurate forecast and NYISO's. There is no API or database: the page loads the one JSON file the daily job
 writes, so all a visitor can reach is static files.
 
 ```bash

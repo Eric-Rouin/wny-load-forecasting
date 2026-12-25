@@ -7,6 +7,7 @@ export type ByForecast = Partial<Record<Id, number | null>>;
 type WithLastWeek = ByForecast & { last_week: number };
 
 export type Hour = {
+  day?: string; // when several days are shown together
   hour: number; // local hour beginning, 0-23; repeats or skips on clock-change days
   forecast_mw: ByForecast;
   low_mw: number | null; // the likely range around the average
@@ -17,13 +18,23 @@ export type Hour = {
 
 export type Score = { day: string; error_pct: ByForecast };
 export type Group = { name: string; share_pct: number; error_pct: WithLastWeek };
+/** A finished day: one list per line, with a value for each hour. */
+type FinishedDay = {
+  day: string;
+  hour: number[];
+  actual_mw: (number | null)[];
+  forecast_mw: Partial<Record<Id, (number | null)[]>>;
+  low_mw: (number | null)[];
+  high_mw: (number | null)[];
+  temp_f: (number | null)[];
+};
 type Average = { days: number; error_pct: ByForecast };
 
 export type Comparison = {
   run_at: string;
   ok: boolean;
   forecast: { day: string; peak: { hour: number; mw: number }; missing: Id[]; hours: Hour[] } | null;
-  last_scored: (Score & { error_mw: ByForecast; hours: Hour[] }) | null;
+  history: FinishedDay[]; // forecasts really made the day before, oldest first; up to a year
   scores: Score[];
   live: { all_models: Average | null; before: Average | null };
   past_data: {
@@ -44,6 +55,24 @@ export async function loadComparison(): Promise<Comparison> {
   const response = await fetch("/data/comparison.json");
   if (!response.ok) throw new Error(`comparison.json: HTTP ${response.status}`);
   return response.json();
+}
+
+/** Every hour of the given days. A day that was never forecast or scored is left blank. */
+export function hoursOf(history: FinishedDay[], days: string[]): Hour[] {
+  const known = new Map(history.map((d) => [d.day, d]));
+  return days.flatMap((day): Hour[] => {
+    const d = known.get(day);
+    if (!d) return Array.from({ length: 24 }, (_, hour) => ({ day, hour, forecast_mw: {}, low_mw: null, high_mw: null, actual_mw: null, temp_f: null }));
+    return d.hour.map((hour, i) => ({
+      day,
+      hour,
+      forecast_mw: Object.fromEntries(Object.entries(d.forecast_mw).map(([id, values]) => [id, values[i]])),
+      low_mw: d.low_mw[i]!,
+      high_mw: d.high_mw[i]!,
+      actual_mw: d.actual_mw[i]!,
+      temp_f: d.temp_f[i]!,
+    }));
+  });
 }
 
 /** The hour with one forecast's highest value, or null if it has none. */

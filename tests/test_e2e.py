@@ -33,9 +33,9 @@ FIRST_DAY, SCORED_DAYS, TOMORROW = "2026-12-19", ["2026-12-20", "2026-12-21", "2
 # and the transformer is then 1% too low.
 MISS = {"chronos": -0.04, "transformer": 0.02, "lightgbm": -0.025, "xgboost": 0.03, "neural": 0.05, "forest": 0.06, "linear": 0.07}
 NYISO_MISS = 0.045
-LIVE_ORDER = ["Average of two", "Transformer", "LightGBM", "XGBoost", "Chronos-2", "NYISO",
+LIVE_ORDER = ["Chronos-2 + transformer", "Transformer", "LightGBM", "XGBoost", "Chronos-2", "NYISO",
               "Neural network", "Random forest", "Linear regression"]
-NAMES = {"average": "Average of two", "nyiso": "NYISO", "chronos": "Chronos-2",
+NAMES = {"average": "Chronos-2 + transformer", "nyiso": "NYISO", "chronos": "Chronos-2",
          "transformer": "Transformer", "lightgbm": "LightGBM",
          "xgboost": "XGBoost", "neural": "Neural network", "forest": "Random forest", "linear": "Linear regression"}
 
@@ -142,6 +142,11 @@ def _section(page, title: str):
     return page.locator("section").filter(has=page.get_by_role("heading", name=title, exact=True))
 
 
+def _tab(place, model: str):
+    """A model's tab on top of a graph."""
+    return place.locator(".tabs button").filter(has=place.page.get_by_text(NAMES[model], exact=True))
+
+
 def test_scoreboard_ranks_by_past_and_live(live_server: str, page, data: dict) -> None:
     page.goto(live_server)
     board = _section(page, "Scoreboard")
@@ -164,57 +169,117 @@ def test_scoreboard_ranks_by_past_and_live(live_server: str, page, data: dict) -
     expect(board).to_contain_text("On the day before all seven ran together, LightGBM was off by 2.50% and NYISO by 4.50%")
 
 
-def test_forecast_and_last_day_numbers(live_server: str, page) -> None:
+def test_forecast_numbers(live_server: str, page) -> None:
     page.goto(live_server)
 
     # 1. Tomorrow's headline numbers
     forecast = _section(page, "Tomorrow’s forecast")
-    expect(forecast.locator(".date")).to_have_text("Thursday, December 24")
-    expect(forecast.locator(".figures .value")).to_have_text(["1,723 MW", "1,670–1,862 MW", "1,818 MW", "30–53°F"])
-    expect(forecast.locator(".figures .note").first).to_have_text("starting at 5 PM, average of two")
+    expect(forecast.locator(".title p")).to_have_text("Thursday, December 24")
+    expect(forecast.locator(".summary")).to_have_text(
+        "Demand should peak at 1,723 MW in the hour starting at 5 PM. NYISO expects a peak of 1,818 MW in the same "
+        "hour. Buffalo’s forecast is 30 to 53°F.")
+    expect(_tab(forecast, "transformer")).to_contain_text("1,775 MW")
 
     # 2. The table under the chart has the same numbers, hour by hour
     forecast.get_by_text("Show as a table").click()
     expect(forecast.locator("tbody tr")).to_have_count(24)
     expect(forecast.locator("tbody tr").nth(17).locator("th, td")).to_have_text(
-        ["5 PM", "1,723 MW", "1,818 MW", "1,670 MW", "1,775 MW", "1,673–1,773 MW", "47°F"])
+        ["5 PM", "1,723 MW", "1,818 MW", "1,673–1,773 MW", "47°F"])
 
     # 3. Pointing at the chart reads out that hour
     forecast.locator(".plot").hover()
-    expect(forecast.locator(".tooltip")).to_contain_text("Average of two")
+    expect(forecast.locator(".tooltip")).to_contain_text("Chronos-2 + transformer")
     expect(forecast.locator(".tooltip")).to_contain_text("likely range")
 
-    # 4. The last finished day names the closest forecast and shows the actual load
-    last = _section(page, "How the last finished day went")
-    expect(last).to_contain_text("Tuesday, December 22")
-    expect(last).to_contain_text("Closest that day: the average of two, off by 1.00%, or 16 MW, in a typical hour.")
-    expect(last.locator(".legend li").first).to_have_text("Actual")
     expect(page.locator("footer")).to_contain_text("Last updated December 23 at 9:31 AM EST.")
 
 
-def test_picker_changes_every_chart(live_server: str, page) -> None:
+def test_history_shows_live_forecasts_and_actual_load(live_server: str, page, data: dict) -> None:
     page.goto(live_server)
-    picker = page.get_by_role("group", name="Forecasts shown in the charts")
-    legends = page.locator(".legend")
-    expect(legends).to_have_count(4)  # tomorrow, the last day, by month, live results
+    past = _section(page, "Past forecasts and actual demand")
+    dates, lines, rows = past.locator(".title p"), past.locator(".recharts-line"), past.locator("tbody tr")
 
-    # 1. Four forecasts are on at first
-    expect(picker.locator("button[aria-pressed=true]")).to_have_text(["Average of two", "NYISO", "Chronos-2", "Transformer"])
-    expect(legends.filter(has_text="XGBoost")).to_have_count(0)
+    # 1. Opens with a week, or as much of one as there is, and the actual load beside the two forecasts
+    expect(dates).to_have_text("Dec 19 to Dec 22")
+    expect(past.locator(".keys")).to_contain_text("Actual")
+    expect(lines).to_have_count(3)
+    past.get_by_text("Show as a table").click()
+    expect(rows).to_have_count(4 * 24)
 
-    # 2. Turning one on adds it to all four charts
-    picker.get_by_role("button", name="XGBoost").click()
-    expect(legends.filter(has_text="XGBoost")).to_have_count(4)
+    # 2. The average hadn't started on the first day, so its line and its range begin on the second
+    expect(rows.nth(17).locator("th, td")).to_have_text(["Sat, Dec 19, 5 PM", "1,740 MW", "–", "1,818 MW", "–", "47°F"])
+    expect(rows.nth(41).locator("th, td")).to_have_text(
+        ["Sun, Dec 20, 5 PM", "1,740 MW", "1,723 MW", "1,818 MW", "1,673–1,773 MW", "47°F"])
+    expect(past).to_contain_text("Of the forecasts made on every day shown, the closest was LightGBM, off by 2.50%")
 
-    # 3. The likely range belongs to the average, so it goes when the average does
-    expect(legends.first).to_contain_text("Likely range")
-    picker.get_by_role("button", name="Average of two").click()
-    expect(legends.first).not_to_contain_text("Likely range")
+    # 3. One day at a time, going back to the first
+    past.get_by_role("button", name="1 day").click()
+    expect(dates).to_have_text("Tuesday, December 22")
+    expect(past).to_contain_text("The closest that day was the average of Chronos-2 and the transformer, off by 1.00%")
+    expect(_tab(past, "nyiso")).to_contain_text("4.50%")
+    expect(rows).to_have_count(24)
+    earlier, later = past.get_by_role("button", name="Earlier"), past.get_by_role("button", name="Later")
+    expect(later).to_be_disabled()
+    for _ in range(3):
+        earlier.click()
+    expect(dates).to_have_text("Saturday, December 19")
+    expect(earlier).to_be_disabled()
+    expect(past).to_contain_text("The average of Chronos-2 and the transformer made no live forecast for this day.")
 
-    # 4. The last one can't be turned off
-    for name in ("NYISO", "Chronos-2", "Transformer", "XGBoost"):
-        picker.get_by_role("button", name=name).click()
-    expect(picker.locator("button[aria-pressed=true]")).to_have_text(["XGBoost"])
+    # 4. A day with no forecast, such as when the server was off, leaves a gap instead of a made-up line
+    gap = {**data, "history": [d for d in data["history"] if d["day"] != "2026-12-21"],
+           "scores": [s for s in data["scores"] if s["day"] != "2026-12-21"]}
+    _open_with(page, live_server, gap)
+    past.get_by_text("Show as a table").click()
+    expect(rows).to_have_count(4 * 24)
+    expect(rows.nth(65).locator("td").first).to_have_text("–")
+    past.get_by_role("button", name="1 day").click()
+    earlier.click()
+    expect(past).to_contain_text("No finished forecasts to show here.")
+
+
+def test_tabs_turn_models_on_and_off(live_server: str, page, data: dict) -> None:
+    page.goto(live_server)
+    charts = page.locator(".chart")
+    expect(charts).to_have_count(4)  # tomorrow, the history, by month, live results
+    first = charts.first
+    on, lines = first.locator(".tabs button[aria-pressed=true] > span:nth-child(2)"), first.locator(".recharts-line")
+
+    # 1. Only the most accurate forecast on past data and NYISO are on at first
+    past = data["past_data"]["error_pct"]
+    best = min((i for i in NAMES if i != "nyiso"), key=lambda i: past[i])
+    expect(first.locator(".tabs button")).to_have_count(len(NAMES))
+    expect(on).to_have_text([NAMES[best], "NYISO"])
+    expect(lines).to_have_count(2)
+
+    # 2. A tab adds its line to every graph, and takes it away again
+    _tab(first, "xgboost").click()
+    expect(lines).to_have_count(3)
+    for i in range(4):
+        expect(_tab(charts.nth(i), "xgboost")).to_have_attribute("aria-pressed", "true")
+    _tab(charts.nth(2), "xgboost").click()
+    expect(on).to_have_text([NAMES[best], "NYISO"])
+
+    # 3. Every model fits on one graph, and the scale doesn't move
+    scale = first.locator(".recharts-yAxis-tick-labels").text_content()
+    first.get_by_role("button", name="All on").click()
+    expect(on).to_have_text(list(NAMES.values()))
+    expect(lines).to_have_count(len(NAMES))
+    assert first.locator(".recharts-yAxis-tick-labels").text_content() == scale
+
+    # 4. The likely range belongs to the average, so it goes when the average does
+    expect(first.locator(".keys")).to_contain_text("Likely range")
+    _tab(first, "average").click()
+    expect(first.locator(".keys")).not_to_contain_text("Likely range")
+
+    # 5. All of them can be off, and Reset goes back to the start
+    for model in NAMES:
+        if model != "average":
+            _tab(first, model).click()
+    expect(first).to_contain_text("No models are on.")
+    expect(lines).to_have_count(0)
+    first.get_by_role("button", name="Reset").click()
+    expect(on).to_have_text([NAMES[best], "NYISO"])
 
 
 def test_past_data_views(live_server: str, page, data: dict) -> None:
@@ -225,6 +290,8 @@ def test_past_data_views(live_server: str, page, data: dict) -> None:
     for view, rows in (("By month", len(data["past_data"]["by_month"])), ("By hour of day", 24)):
         strengths.get_by_role("button", name=view).click()
         expect(strengths.locator(".plot svg").first).to_be_visible()
+        if not strengths.locator("details[open]").count():
+            strengths.get_by_text("Show as a table").click()
         expect(strengths.locator("tbody tr")).to_have_count(rows)
 
     # 2. By season and by temperature, as tables with the lowest error in each column in bold
@@ -254,12 +321,15 @@ def test_notices_when_something_is_wrong(live_server: str, page, data: dict) -> 
     _open_with(page, live_server, broken)
     notices = _section(page, "Tomorrow’s forecast").locator(".notice")
     expect(notices).to_contain_text(["The latest update hit a problem", "The transformer couldn’t run this time"])
+    tomorrow = page.locator(".chart").first
+    expect(_tab(tomorrow, "transformer")).to_be_disabled()
+    expect(_tab(tomorrow, "chronos")).to_have_attribute("aria-pressed", "true")  # the best of those that ran
 
     # 3. The first day, before anything can be scored
-    first = {**data, "last_scored": None, "scores": [], "live": {"all_models": None, "before": None}}
+    first = {**data, "history": [], "scores": [], "live": {"all_models": None, "before": None}}
     _open_with(page, live_server, first)
     expect(_section(page, "Scoreboard").get_by_text("Not yet", exact=True)).to_have_count(len(NAMES))
-    expect(_section(page, "How the last finished day went")).to_contain_text("Nothing to show yet.")
+    expect(_section(page, "Past forecasts and actual demand")).to_contain_text("Nothing to show yet.")
 
     # 4. Days without a new forecast
     page.clock.set_fixed_time("2026-12-27T15:00:00Z")

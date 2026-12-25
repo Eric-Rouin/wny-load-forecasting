@@ -5,8 +5,8 @@ export type Id = "average" | "chronos" | "transformer" | "lightgbm" | "xgboost" 
 /** What sets each one apart. Colors are in styles.css; each forecast keeps its own everywhere. */
 export const FORECASTS: Record<Id, { name: string; kind: string; about: string }> = {
   average: {
-    name: "Average of two",
-    kind: "Chronos-2 and the transformer",
+    name: "Chronos-2 + transformer",
+    kind: "The average of the two",
     about: "",
   },
   nyiso: {
@@ -60,4 +60,3 @@ export const IDS = Object.keys(FORECASTS) as Id[];
 export const color = (id: Id) => `var(--${id})`;
 /** NYISO is the benchmark, not one of the models, so its line is gray and dashed. */
 export const isDashed = (id: Id) => id === "nyiso";
-export const DEFAULT: Id[] = ["average", "nyiso", "chronos", "transformer"];

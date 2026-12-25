@@ -16,9 +16,9 @@ import pytest
 
 from wnyload import check_site, config, dashboard_data
 
-GOOD = {"format": 2, "run_at": "2026-12-23 09:31:03 EST", "ok": True, "forecast": {"day": "2026-12-24", "missing": []}}
+GOOD = {"format": 3, "run_at": "2026-12-23 09:31:03 EST", "ok": True, "forecast": {"day": "2026-12-24", "missing": []}}
 
-PAGE = '<meta name="data-format" content="2" /><title>WNY</title>'
+PAGE = '<meta name="data-format" content="3" /><title>WNY</title>'
 
 
 def _at(day: int, hour: int) -> datetime:
@@ -53,7 +53,7 @@ def test_each_problem_is_named(data: dict, day: int, expected: str) -> None:
 @pytest.mark.parametrize("page, data, fits", [
     (PAGE, GOOD, True),
     ("<title>WNY</title>", GOOD, False),
-    (PAGE, _changed(format=3), False),
+    (PAGE, _changed(format=4), False),
     (PAGE, {k: v for k, v in GOOD.items() if k != "format"}, False),
     ("<title>WNY</title>", {}, True),
 ], ids=["same", "page from before formats", "older page", "older data", "both from before formats"])
@@ -102,7 +102,7 @@ def test_passes_on_a_healthy_site(site, monkeypatch, capsys) -> None:
     ("<html>not data</html>", "isn't in the expected form"),
     ("[]", "isn't in the expected form"),
     (json.dumps(_changed(day="2020-01-01")), "newest forecast is for 2020-01-01"),
-    (json.dumps(_changed(day="2099-01-01", format=3)), "don't match (page: 2, data: 3)"),
+    (json.dumps(_changed(day="2099-01-01", format=4)), "don't match (page: 3, data: 4)"),
 ], ids=["no data file", "not JSON", "wrong shape", "stale", "old page"])
 def test_fails_and_says_why(site, monkeypatch, capsys, tmp_path, content, expected) -> None:
     url, file = site

@@ -1,17 +1,17 @@
-import { useEffect, useState, type Dispatch, type SetStateAction } from "react";
-import { ErrorChart, HourlyChart, LineKey } from "./charts";
-import { loadComparison, lowest, peak, type Comparison, type Group } from "./data";
-import { clock, longDay, longMonth, mw, pct, relativeDay, runTime, shortDay, shortMonth } from "./format";
-import { color, DEFAULT, FORECASTS, IDS, isDashed, type Id } from "./models";
+import { useEffect, useState, type CSSProperties } from "react";
+import { ErrorChart, HourlyChart, LineKey, type Selection } from "./charts";
+import { hoursOf, loadComparison, lowest, peak, type ByForecast, type Comparison, type Group, type Score } from "./data";
+import { addDays, clock, longDay, mw, pct, relativeDay, runTime, shortDay, shortMonth } from "./format";
+import { color, FORECASTS, IDS, isDashed, type Id } from "./models";
 
 const GITHUB = "https://github.com/Eric-Rouin/wny-load-forecasting";
 const CHART_DAYS = 60; // most recent scored days to plot
 const MODELS = IDS.filter((id) => id !== "average" && id !== "nyiso");
+const OURS = IDS.filter((id) => id !== "nyiso");
 
 export function App() {
   const [data, setData] = useState<Comparison | null>(null);
   const [failed, setFailed] = useState(false);
-  const [shown, setShown] = useState<Id[]>(DEFAULT);
 
   useEffect(() => {
     loadComparison().then(setData, () => setFailed(true));
@@ -20,26 +20,13 @@ export function App() {
   return (
     <main>
       <header>
-        <h1>Which model best predicts Western New York’s electricity use?</h1>
-        <p className="lede">
-          Every morning, seven machine learning models predict how much electricity the Buffalo region will use
-          in each hour of the next day. This page scores them against each other, against what really happened, and
-          against the forecast from NYISO, the operator of New York’s power grid.
+        <h1>Western New York electricity forecast</h1>
+        <p>
+          Seven models each predict how much electricity the Buffalo region will use tomorrow, hour by hour. {data && <Finding data={data} />}
         </p>
       </header>
       {failed && <p className="notice" role="alert">The forecasts couldn’t be loaded. Please try again in a few minutes.</p>}
-      {data && (
-        <>
-          <Scoreboard data={data} />
-          <div>
-            <Picker shown={shown} setShown={setShown} />
-            <Forecast data={data} shown={shown} />
-            <LastDay data={data} shown={shown} />
-            <Strengths data={data} shown={shown} />
-            <LiveRecord data={data} shown={shown} />
-          </div>
-        </>
-      )}
+      {data && <Results data={data} />}
       <Models />
       <About />
       <footer>
@@ -50,7 +37,42 @@ export function App() {
   );
 }
 
-const days = (n: number) => `${n} ${n === 1 ? "day" : "days"}`;
+/** The main result, in a sentence. */
+function Finding({ data }: { data: Comparison }) {
+  const past = data.past_data;
+  const best = past && lowest(past.error_pct, OURS);
+  if (!past || !best) return null;
+  return (
+    <>
+      Over two years of past data, the best was {withArticle(best)}, off by {pct(past.error_pct[best]!)} in a typical
+      hour. NYISO, which runs the state’s power grid, was off by {pct(past.error_pct.nyiso!)}.
+    </>
+  );
+}
+
+/** What the graphs open with: the most accurate forecast that ran for tomorrow, and NYISO's. */
+function startingPair({ past_data: past, forecast }: Comparison): Id[] {
+  const ran = forecast ? OURS.filter((id) => forecast.hours.some((h) => typeof h.forecast_mw[id] === "number")) : OURS;
+  const best = (past && lowest(past.error_pct, ran)) ?? ran[0] ?? "average";
+  return [best, "nyiso"];
+}
+
+function Results({ data }: { data: Comparison }) {
+  const [start] = useState(() => startingPair(data));
+  const [shown, set] = useState(start);
+  const selection: Selection = { shown, start, set };
+  return (
+    <>
+      <Forecast data={data} selection={selection} />
+      <History data={data} selection={selection} />
+      <Scoreboard data={data} />
+      <Strengths data={data} selection={selection} />
+      <LiveRecord data={data} selection={selection} />
+    </>
+  );
+}
+
+const days = (n: number) => `${n}\u00a0${n === 1 ? "day" : "days"}`;
 
 function Scoreboard({ data }: { data: Comparison }) {
   const { past_data: past, live } = data;
@@ -59,29 +81,32 @@ function Scoreboard({ data }: { data: Comparison }) {
   const liveErrors = live.all_models?.error_pct;
   const errors = byLive && liveErrors ? liveErrors : past.error_pct;
   const ranked = [...IDS].sort((a, b) => (errors[a] ?? Infinity) - (errors[b] ?? Infinity));
-  const longest = past.error_pct.last_week;
   const months = past.by_month.length;
-  const best = lowest(past.error_pct, MODELS);
+  const known = IDS.flatMap((id) => errors[id] ?? []);
+  const low = Math.floor(Math.min(...known) * 2) / 2;
+  const high = Math.ceil(Math.max(...known) * 2) / 2;
+  const at = (value: number) => `${((value - low) / (high - low || 1)) * 100}%`;
 
   return (
     <section>
       <h2>Scoreboard</h2>
       <p>
         How far off each forecast is in a typical hour, as a share of the electricity really used. Lower is better.
-        {best && ` The best single model on past data is ${withArticle(best)}, at ${pct(past.error_pct[best]!)}.`}
+        The dashed line marks NYISO, so a dot to its left beat the grid operator.
       </p>
       {liveErrors && (
-        <div className="buttons views" role="group" aria-label="Rank by">
+        <div className="views" role="group" aria-label="Rank by">
           <button aria-pressed={!byLive} onClick={() => setByLive(false)}>Rank by past data</button>
           <button aria-pressed={byLive} onClick={() => setByLive(true)}>Rank by live results</button>
         </div>
       )}
       <div className="table-scroll">
-        <table className="scoreboard">
+        <table className="scoreboard" style={{ "--nyiso-at": at(errors.nyiso ?? low) } as CSSProperties}>
           <thead>
             <tr>
               <th scope="col">Forecast</th>
-              <th scope="col" className="bar-head">Past data<small>{longMonth(past.first_month)} to {longMonth(past.last_month)}</small></th>
+              <td className="scale" aria-hidden="true"><div><span>{low}%</span><span>{high}%</span></div></td>
+              <th scope="col">Past data<small>{shortMonth(past.first_month)} to {shortMonth(past.last_month)}</small></th>
               <th scope="col">Live{live.all_models && <small>{days(live.all_models.days)}</small>}</th>
               <th scope="col" className="wide-only">Beat NYISO<small>months of {months}</small></th>
             </tr>
@@ -89,15 +114,19 @@ function Scoreboard({ data }: { data: Comparison }) {
           <tbody>
             {ranked.map((id) => (
               <tr key={id}>
-                <th scope="row"><LineKey color={color(id)} dashed={isDashed(id)} />{FORECASTS[id].name}<small>{FORECASTS[id].kind}</small></th>
-                <td><Bar value={past.error_pct[id]!} longest={longest} fill={color(id)} /></td>
-                <td>{typeof liveErrors?.[id] === "number" ? pct(liveErrors[id]) : "Not yet"}</td>
+                <th scope="row">{FORECASTS[id].name}<small>{FORECASTS[id].kind}</small></th>
+                <td className="strip" aria-hidden="true">
+                  {typeof errors[id] === "number" && <div><i style={{ left: at(errors[id]), background: color(id) }} /></div>}
+                </td>
+                <td className={byLive ? undefined : "ranked"}>{pct(past.error_pct[id]!)}</td>
+                <td className={byLive ? "ranked" : undefined}>{typeof liveErrors?.[id] === "number" ? pct(liveErrors[id]) : "Not yet"}</td>
                 <td className="wide-only">{id === "nyiso" ? "–" : past.months_beating_nyiso[id]}</td>
               </tr>
             ))}
             <tr className="reference">
-              <th scope="row"><LineKey color="transparent" />Same hour last week<small>No model at all, for scale</small></th>
-              <td><Bar value={longest} longest={longest} fill="var(--grid)" /></td>
+              <th scope="row">Same hour last week<small>No model at all, for scale</small></th>
+              <td className="off-scale" aria-hidden="true">off the scale</td>
+              <td>{pct(past.error_pct.last_week)}</td>
               <td>–</td>
               <td className="wide-only">{past.months_beating_nyiso.last_week}</td>
             </tr>
@@ -116,49 +145,25 @@ function Scoreboard({ data }: { data: Comparison }) {
   );
 }
 
-function Bar({ value, longest, fill }: { value: number; longest: number; fill: string }) {
-  return (
-    <div className="bar">
-      <i style={{ width: `${(value / longest) * 60}%`, background: fill }} />
-      {pct(value)}
-    </div>
-  );
-}
-
-/** Chooses the forecasts in every chart below it, and stays in view while scrolling. */
-function Picker({ shown, setShown }: { shown: Id[]; setShown: Dispatch<SetStateAction<Id[]>> }) {
-  const toggle = (id: Id) =>
-    setShown((now) => {
-      const next = IDS.filter((i) => (i === id) !== now.includes(i));
-      return next.length ? next : now; // at least one stays on
-    });
-  return (
-    <div className="picker" role="group" aria-label="Forecasts shown in the charts">
-      <p>Show in the charts</p>
-      <div className="buttons">
-        {IDS.map((id) => (
-          <button key={id} aria-pressed={shown.includes(id)} onClick={() => toggle(id)}>
-            <LineKey color={color(id)} dashed={isDashed(id)} />{FORECASTS[id].name}
-          </button>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-function Forecast({ data, shown }: { data: Comparison; shown: Id[] }) {
+function Forecast({ data, selection }: { data: Comparison; selection: Selection }) {
   if (!data.forecast) return null;
   const { day, hours, peak: headline, missing } = data.forecast;
   const when = relativeDay(day);
   const theirs = peak(hours, "nyiso");
-  const peaks = MODELS.flatMap((id) => peak(hours, id)?.mw ?? []);
   const temps = hours.flatMap((h) => (h.temp_f === null ? [] : [h.temp_f]));
-  const hasRange = shown.includes("average") && hours.some((h) => h.low_mw !== null && typeof h.forecast_mw.average === "number");
+  const hasRange = selection.shown.includes("average") && hours.some((h) => h.low_mw !== null && typeof h.forecast_mw.average === "number");
 
   return (
     <section>
-      <h2>{when === "past" ? "Latest forecast" : when === "today" ? "Today’s forecast" : "Tomorrow’s forecast"}</h2>
-      <p className="date">{longDay(day)}</p>
+      <div className="title">
+        <h2>{when === "past" ? "Latest forecast" : when === "today" ? "Today’s forecast" : "Tomorrow’s forecast"}</h2>
+        <p>{longDay(day)}</p>
+      </div>
+      <p className="summary">
+        Demand should peak at <strong>{mw(headline.mw)}</strong> in the hour starting at {clock(headline.hour)}.
+        {theirs && <> NYISO expects a peak of {mw(theirs.mw)}{theirs.hour === headline.hour ? " in the same hour" : ` at ${clock(theirs.hour)}`}.</>}
+        {temps.length > 0 && <> Buffalo’s forecast is {Math.min(...temps)} to {Math.max(...temps)}°F.</>}
+      </p>
       {(when === "past" || !data.ok) && (
         <p className="notice">
           {when === "past"
@@ -171,20 +176,12 @@ function Forecast({ data, shown }: { data: Comparison; shown: Id[] }) {
           {capitalized(listOf(missing.map(withArticle)))} couldn’t run this time, so {missing.length === 1 ? "it’s" : "they’re"} missing from this forecast.
         </p>
       )}
-      <div className="figures">
-        <Figure label="Highest hour" value={mw(headline.mw)} note={`starting at ${clock(headline.hour)}${peak(hours, "average") ? ", average of two" : ""}`} />
-        {peaks.length > 1 && (
-          <Figure label="Across the models" value={`${Math.min(...peaks).toLocaleString("en-US")}–${mw(Math.max(...peaks))}`} note="lowest and highest peak" />
-        )}
-        {theirs && <Figure label="NYISO’s highest hour" value={mw(theirs.mw)} note={`starting at ${clock(theirs.hour)}`} />}
-        {temps.length > 0 && (
-          <Figure label="Buffalo temperature" value={`${Math.min(...temps)}–${Math.max(...temps)}°F`} note="forecast low and high" />
-        )}
-      </div>
-      <HourlyChart hours={hours} shown={shown} caption={`Forecast electricity use on ${longDay(day)}, in megawatts`} />
+      <HourlyChart hours={hours} selection={selection} format={mw} meaning="The number is its highest hour."
+        values={Object.fromEntries(IDS.map((id) => [id, peak(hours, id)?.mw]))}
+        caption={`Forecast electricity use on ${longDay(day)}, in megawatts`} />
       {hasRange && (
         <p className="small after-chart">
-          The shaded range shows where the actual load is likely to land, going by the average of two. It comes from how
+          The shaded range shows where the actual load is likely to land, going by the average of Chronos-2 and the transformer. It comes from how
           far off that forecast has been lately at the same time of day, and aims to be right 90% of the time.
           {data.past_data && ` On past data, it was right ${data.past_data.range_held_pct}% of the time.`}
         </p>
@@ -193,28 +190,73 @@ function Forecast({ data, shown }: { data: Comparison; shown: Id[] }) {
   );
 }
 
-function LastDay({ data, shown }: { data: Comparison; shown: Id[] }) {
-  const last = data.last_scored;
-  const best = last && lowest(last.error_pct, IDS);
-  return (
-    <section>
-      <h2>How the last finished day went</h2>
-      {last ? (
-        <>
-          <p className="date">{longDay(last.day)}</p>
-          {best && (
-            <p>
-              Closest that day: {withArticle(best)}, off by {pct(last.error_pct[best]!)}
-              {typeof last.error_mw[best] === "number" && `, or ${mw(last.error_mw[best])}, in a typical hour`}.
-            </p>
-          )}
-          <HourlyChart hours={last.hours} shown={shown} withActual notes={last.error_pct}
-            caption={`Actual and forecast electricity use on ${longDay(last.day)}, in megawatts`} />
-        </>
-      ) : (
+/** Average error of each forecast over some scored days. */
+function averages(scores: Score[]): ByForecast {
+  return Object.fromEntries(IDS.map((id) => {
+    const known = scores.flatMap((s) => s.error_pct[id] ?? []);
+    return [id, known.length ? known.reduce((a, b) => a + b) / known.length : null];
+  }));
+}
+
+const SPANS = [1, 7, 30];
+
+/** The live forecasts of finished days against what was really used, for a day, a week or a month at a time. */
+function History({ data, selection }: { data: Comparison; selection: Selection }) {
+  const { history, scores } = data;
+  const first = history[0]?.day;
+  const last = history.at(-1)?.day;
+  const [span, setSpan] = useState(history.length > 1 ? 7 : 1);
+  const [end, setEnd] = useState(last);
+  if (!first || !last || !end) {
+    return (
+      <section>
+        <h2>Past forecasts and actual demand</h2>
         <p className="empty">
           Nothing to show yet. A day can be scored once it’s over and NYISO has published the actual numbers,
           so the first result appears about two days after the first forecast.
+        </p>
+      </section>
+    );
+  }
+
+  const chosen = Array.from({ length: span }, (_, i) => addDays(end, i - span + 1)).filter((day) => day >= first);
+  const start = chosen[0]!;
+  const scored = scores.filter((s) => s.day >= start && s.day <= end);
+  const errors = averages(scored);
+  // Only forecasts made on every one of these days can be compared fairly
+  const best = lowest(errors, IDS.filter((id) => scored.length > 0 && scored.every((s) => typeof s.error_pct[id] === "number")));
+  const absent = selection.shown.filter((id) => typeof errors[id] !== "number");
+  const dates = start === end ? longDay(end) : `${shortDay(start)} to ${shortDay(end)}`;
+  const earlier = addDays(end, -span);
+  const later = addDays(end, span);
+
+  return (
+    <section>
+      <div className="title">
+        <h2>Past forecasts and actual demand</h2>
+        <p>{dates}</p>
+      </div>
+      <p>
+        Every forecast here is a real one, made the morning before. “Actual” is what the region went on to use.
+        {best && ` ${start === end ? "The closest that day" : "Of the forecasts made on every day shown, the closest"} was ${withArticle(best)}, off by ${pct(errors[best]!)} in a typical hour.`}
+      </p>
+      <div className="views history">
+        <div role="group" aria-label="Days on the graph">
+          {SPANS.map((n) => (
+            <button key={n} aria-pressed={span === n} onClick={() => setSpan(n)}>{days(n)}</button>
+          ))}
+        </div>
+        <div>
+          <button className="plain" disabled={earlier < first} onClick={() => setEnd(earlier)}>Earlier</button>
+          <button className="plain" disabled={end >= last} onClick={() => setEnd(later > last ? last : later)}>Later</button>
+        </div>
+      </div>
+      <HourlyChart hours={hoursOf(history, chosen)} selection={selection} withActual values={errors} format={pct}
+        meaning={start === end ? "The number is its average error that day." : "The number is its average error on these days."}
+        caption={`Actual and forecast electricity use, ${dates}, in megawatts`} />
+      {absent.length > 0 && scored.length > 0 && (
+        <p className="small after-chart">
+          {capitalized(listOf(absent.map(withArticle)))} made no live forecast for {start === end ? "this day" : "these days"}.
         </p>
       )}
     </section>
@@ -223,7 +265,9 @@ function LastDay({ data, shown }: { data: Comparison; shown: Id[] }) {
 
 const VIEWS = { month: "By month", hour: "By hour of day", season: "By season", temperature: "By temperature" } as const;
 
-function Strengths({ data, shown }: { data: Comparison; shown: Id[] }) {
+const TWO_YEARS = "The number is its average error over the two years.";
+
+function Strengths({ data, selection }: { data: Comparison; selection: Selection }) {
   const [view, setView] = useState<keyof typeof VIEWS>("month");
   const past = data.past_data;
   if (!past) return null;
@@ -231,17 +275,17 @@ function Strengths({ data, shown }: { data: Comparison; shown: Id[] }) {
     <section>
       <h2>When each model does well</h2>
       <p>Average error on past data, split four ways. No single forecast wins every time.</p>
-      <div className="buttons views" role="group" aria-label="Split by">
+      <div className="views" role="group" aria-label="Split by">
         {(Object.keys(VIEWS) as (keyof typeof VIEWS)[]).map((v) => (
           <button key={v} aria-pressed={view === v} onClick={() => setView(v)}>{VIEWS[v]}</button>
         ))}
       </div>
       {view === "month" && (
-        <ErrorChart shown={shown} points={past.by_month.map((m) => ({ label: shortMonth(m.month), error_pct: m.error_pct }))}
+        <ErrorChart selection={selection} values={past.error_pct} meaning={TWO_YEARS} points={past.by_month.map((m) => ({ label: shortMonth(m.month), error_pct: m.error_pct }))}
           caption="Average error in each month of the past-data test" firstColumn="Month" />
       )}
       {view === "hour" && (
-        <ErrorChart shown={shown} points={past.by_hour.map((h) => ({ label: clock(h.hour), error_pct: h.error_pct }))} labels={4}
+        <ErrorChart selection={selection} values={past.error_pct} meaning={TWO_YEARS} points={past.by_hour.map((h) => ({ label: clock(h.hour), error_pct: h.error_pct }))} labels={8}
           caption="Average error at each hour of the day in the past-data test" firstColumn="Hour starting" />
       )}
       {view === "season" && <Groups groups={past.by_season} />}
@@ -280,14 +324,14 @@ function Groups({ groups }: { groups: Group[] }) {
   );
 }
 
-function LiveRecord({ data, shown }: { data: Comparison; shown: Id[] }) {
+function LiveRecord({ data, selection }: { data: Comparison; selection: Selection }) {
   const recent = data.scores.slice(-CHART_DAYS);
   if (recent.length < 2) return null;
   return (
     <section>
       <h2>Live results, day by day</h2>
       <p>The average error of each forecast on every finished day since the site went live{data.scores.length > CHART_DAYS && `, for the last ${CHART_DAYS} days`}.</p>
-      <ErrorChart shown={shown} points={recent.map((s) => ({ label: shortDay(s.day), error_pct: s.error_pct }))}
+      <ErrorChart selection={selection} values={averages(recent)} meaning="The number is its average error on the days it ran." points={recent.map((s) => ({ label: shortDay(s.day), error_pct: s.error_pct }))}
         caption="Average error for each finished day" firstColumn="Day" />
     </section>
   );
@@ -303,8 +347,8 @@ function Models() {
       </p>
       <dl>
         {MODELS.map((id) => (
-          <div key={id} style={{ display: "contents" }}>
-            <dt><LineKey color={color(id)} />{FORECASTS[id].name}</dt>
+          <div key={id}>
+            <dt>{FORECASTS[id].name}</dt>
             <dd>{FORECASTS[id].about}</dd>
           </div>
         ))}
@@ -324,8 +368,8 @@ function About() {
       <p>
         At 9:30 each morning, a small home server downloads the latest electricity data and the forecasts of six
         weather services. It retrains five of the models on every hour since 2018, and all seven forecast the next
-        day. Chronos-2 and the transformer are trained about twice a year instead, on a graphics card. The “average
-        of two” combines those two. That pair was chosen on earlier data, not on the two years scored here.
+        day. Chronos-2 and the transformer are trained about twice a year instead, on a graphics card. The best
+        forecast is the average of those two. That pair was chosen on earlier data, not on the two years scored here.
       </p>
       <p>
         The hardest hours are in the middle of the day, especially in warm weather. Rooftop solar panels lower
@@ -337,20 +381,10 @@ function About() {
   );
 }
 
-function Figure({ label, value, note }: { label: string; value: string; note: string }) {
-  return (
-    <div>
-      <span className="label">{label}</span>
-      <span className="value">{value}</span>
-      <span className="note">{note}</span>
-    </div>
-  );
-}
-
 /** Names as they read inside a sentence. */
 function withArticle(id: Id): string {
   const inSentence: Partial<Record<Id, string>> = {
-    average: "the average of two", transformer: "the transformer", neural: "the neural network",
+    average: "the average of Chronos-2 and the transformer", transformer: "the transformer", neural: "the neural network",
     forest: "the random forest", linear: "linear regression",
   };
   return inSentence[id] ?? FORECASTS[id].name;

@@ -1,18 +1,18 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Area, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import type { ByForecast, Hour } from "./data";
-import { clock, mw, pct } from "./format";
-import { color, FORECASTS, isDashed, type Id } from "./models";
+import { clock, mw, pct, shortDay, weekday } from "./format";
+import { color, FORECASTS, IDS, isDashed, type Id } from "./models";
 
-type Series = { key: string; name: string; color: string; dashed?: boolean; note?: string };
+/** Which forecasts are on, shared by every graph. `start` is what the page opens with. */
+export type Selection = { shown: Id[]; start: Id[]; set: (ids: Id[]) => void };
+
+type Series = { key: string; name: string; color: string; dashed?: boolean };
 const RANGE = { name: "Likely range", color: "var(--average-range)", low: "low_mw", high: "high_mw" };
 const ACTUAL = { key: "actual_mw", name: "Actual", color: "var(--ink)" };
 
-const seriesOf = (ids: Id[], notes?: ByForecast): Series[] =>
-  ids.map((id) => {
-    const note = notes?.[id];
-    return { key: id, name: FORECASTS[id].name, color: color(id), dashed: isDashed(id), note: typeof note === "number" ? pct(note) : undefined };
-  });
+const seriesOf = (ids: Id[]): Series[] =>
+  ids.map((id) => ({ key: id, name: FORECASTS[id].name, color: color(id), dashed: isDashed(id) }));
 
 const AXIS = { tickLine: false, tick: { fill: "var(--ink-2)", fontSize: 12 } } as const;
 
@@ -21,14 +21,53 @@ type Row = Record<string, number | string | null>;
 /** A shaded band between two values of each row. */
 type Band = { name: string; color: string; low: string; high: string };
 
-/** Lines over time with a legend, a tooltip that reads out every line, and a table of the same numbers. */
-function TimeChart({ title, rows, series, ticks, yTicks, label, format, axisFormat, caption, firstColumn, band, extra }: {
-  title?: string;
+/** One tab per forecast, on top of a graph. Each turns its own line on or off, and doubles as the legend. */
+function ModelTabs({ selection, values, format, meaning }: {
+  selection: Selection;
+  values: ByForecast; // the number under each name; a forecast without one has no line to show
+  format: (value: number) => string;
+  meaning: string;
+}) {
+  const { shown, start, set } = selection;
+  const same = (ids: Id[]) => ids.length === shown.length && ids.every((id) => shown.includes(id));
+  return (
+    <>
+      <div className="tabs-head">
+        <p>Click a model to turn its line on or off. {meaning}</p>
+        <div>
+          <button className="plain" disabled={same(IDS)} onClick={() => set(IDS)}>All on</button>
+          <button className="plain" disabled={same(start)} onClick={() => set(start)}>Reset</button>
+        </div>
+      </div>
+      <div className="tabs" role="group" aria-label="Models on this graph">
+        {IDS.map((id) => {
+          const value = values[id];
+          const on = shown.includes(id);
+          return (
+            <button key={id} aria-pressed={on} disabled={typeof value !== "number"}
+              onClick={() => set(IDS.filter((i) => (i === id) !== shown.includes(i)))}>
+              <LineKey color={on ? color(id) : "var(--off)"} dashed={isDashed(id)} />
+              <span>{FORECASTS[id].name}</span>
+              <small>{typeof value === "number" ? format(value) : "–"}</small>
+            </button>
+          );
+        })}
+      </div>
+    </>
+  );
+}
+
+/** Lines over time with model tabs, a tooltip that reads out every line, and a table of the same numbers. */
+function TimeChart({ tabs, unit, actual, rows, series, ticks, yTicks, label, tickLabel = label, format, axisFormat, caption, firstColumn, band, extra }: {
+  tabs: ReactNode;
+  unit: string;
+  actual?: Series; // what really happened, which has no tab
   rows: Row[];
   series: Series[];
   ticks: number[];
   yTicks: number[];
   label: (row: Row) => string;
+  tickLabel?: (row: Row) => string; // if the axis needs a shorter one
   format: (value: number) => string;
   axisFormat: (value: number) => string;
   caption: string;
@@ -51,62 +90,70 @@ function TimeChart({ title, rows, series, ticks, yTicks, label, format, axisForm
   };
   const labelAt = (i: number) => {
     const row = rows[i];
-    return row ? label(row) : "";
+    return row ? tickLabel(row) : "";
   };
+
+  const [open, setOpen] = useState(false); // a month has hundreds of rows, so they wait until asked for
+  const lines = actual ? [actual, ...series] : series;
+  const half = (yTicks[1]! - yTicks[0]!) / 2;
 
   return (
     <figure className="chart">
-      {title && <figcaption>{title}</figcaption>}
-      <ul className="legend">
-        {series.map((s) => (
-          <li key={s.key}><LineKey color={s.color} dashed={s.dashed} />{s.name}{s.note && <strong>{s.note}</strong>}</li>
-        ))}
-        {band && <li><BandKey color={band.color} />{band.name}</li>}
-      </ul>
-      <div className="plot" role="img" aria-label={`${caption}. The same numbers are in the table below.`}>
-        <ResponsiveContainer width="100%" height="100%">
-          <ComposedChart data={rows} margin={{ top: 8, right: 12, bottom: 0, left: 0 }}>
-            <CartesianGrid vertical={false} stroke="var(--grid)" />
-            <XAxis {...AXIS} dataKey="i" type="number" domain={[0, rows.length - 1]} ticks={ticks}
-              tickFormatter={labelAt} axisLine={{ stroke: "var(--grid)" }} tickMargin={8} interval="preserveStartEnd" />
-            <YAxis {...AXIS} domain={[yTicks[0]!, yTicks.at(-1)!]} ticks={yTicks} interval={0} axisLine={false} width={52}
-              tickFormatter={axisFormat} />
-            <Tooltip isAnimationActive={false} cursor={{ stroke: "var(--ink-2)", strokeWidth: 1 }}
-              content={({ active, payload }) => {
-                const row = payload?.[0]?.payload as Row | undefined;
-                if (!active || !row) return null;
-                return (
-                  <div className="tooltip">
-                    <p>{label(row)}</p>
-                    {series.map((s) => (
-                      <div key={s.key}><LineKey color={s.color} dashed={s.dashed} /><strong>{cell(row, s.key, format)}</strong> {s.name}</div>
-                    ))}
-                    {band && edges(row) && <div><BandKey color={band.color} /><strong>{bandCell(row)}</strong> {band.name.toLowerCase()}</div>}
-                    {extra && <div className="tooltip-extra">{cell(row, extra.key, extra.format)}</div>}
-                  </div>
-                );
-              }} />
-            {band && (
-              <Area dataKey={edges} name={band.name} fill={band.color} fillOpacity={1} stroke="none" type="linear"
-                isAnimationActive={false} dot={false} activeDot={false} />
-            )}
-            {series.map((s) => (
-              <Line key={s.key} dataKey={s.key} name={s.name} stroke={s.color} strokeWidth={2} type="linear"
-                strokeDasharray={s.dashed ? "6 5" : undefined} strokeLinecap={s.dashed ? "butt" : "round"} strokeLinejoin="round" isAnimationActive={false}
-                dot={false} activeDot={{ r: 5, fill: s.color, stroke: "var(--surface)", strokeWidth: 2 }} />
-            ))}
-          </ComposedChart>
-        </ResponsiveContainer>
+      {tabs}
+      <div className="paper">
+        <ul className="keys">
+          <li>{unit}</li>
+          {actual && <li><LineKey color={actual.color} />{actual.name}</li>}
+          {band && <li><BandKey color={band.color} />{band.name}</li>}
+        </ul>
+        {series.length === 0 && <p className="none-on">No models are on. Pick one above.</p>}
+        <div className="plot" role="img" aria-label={`${caption}. The same numbers are in the table below.`}>
+          <ResponsiveContainer width="100%" height="100%">
+            <ComposedChart data={rows} margin={{ top: 8, right: 12, bottom: 0, left: 0 }}>
+              <CartesianGrid stroke="var(--rule-minor)" horizontalValues={yTicks.slice(0, -1).map((v) => v + half)}
+                verticalValues={rows.length > 31 ? ticks : rows.map((_, i) => i)} />
+              <CartesianGrid stroke="var(--rule)" horizontalValues={yTicks} verticalValues={ticks} />
+              <XAxis {...AXIS} dataKey="i" type="number" domain={[0, rows.length - 1]} ticks={ticks}
+                tickFormatter={labelAt} axisLine={false} tickMargin={8} interval="equidistantPreserveStart" />
+              <YAxis {...AXIS} domain={[yTicks[0]!, yTicks.at(-1)!]} ticks={yTicks} interval={0} axisLine={false} width={52}
+                tickFormatter={axisFormat} />
+              <Tooltip isAnimationActive={false} cursor={{ stroke: "var(--ink-2)", strokeWidth: 1 }}
+                content={({ active, payload }) => {
+                  const row = payload?.[0]?.payload as Row | undefined;
+                  if (!active || !row) return null;
+                  return (
+                    <div className="tooltip">
+                      <p>{label(row)}</p>
+                      {lines.map((s) => (
+                        <div key={s.key}><LineKey color={s.color} dashed={s.dashed} /><strong>{cell(row, s.key, format)}</strong> {s.name}</div>
+                      ))}
+                      {band && edges(row) && <div><BandKey color={band.color} /><strong>{bandCell(row)}</strong> {band.name.toLowerCase()}</div>}
+                      {extra && <div className="tooltip-extra">{cell(row, extra.key, extra.format)}</div>}
+                    </div>
+                  );
+                }} />
+              {band && (
+                <Area dataKey={edges} name={band.name} fill={band.color} fillOpacity={1} stroke="none" type="linear"
+                  isAnimationActive={false} dot={false} activeDot={false} />
+              )}
+              {[...series, ...(actual ? [actual] : [])].map((s) => ( // what happened goes on top
+                <Line key={s.key} dataKey={s.key} name={s.name} stroke={s.color} strokeWidth={2.25} type="linear"
+                  strokeDasharray={s.dashed ? "6 5" : undefined} strokeLinecap={s.dashed ? "butt" : "round"} strokeLinejoin="round" isAnimationActive={false}
+                  dot={false} activeDot={{ r: 5, fill: s.color, stroke: "var(--paper)", strokeWidth: 2 }} />
+              ))}
+            </ComposedChart>
+          </ResponsiveContainer>
+        </div>
       </div>
-      <details>
+      <details onToggle={(e) => setOpen(e.currentTarget.open)}>
         <summary>Show as a table</summary>
-        <div className="table-scroll">
+        {open && <div className="table-scroll">
           <table>
             <caption>{caption}</caption>
             <thead>
               <tr>
                 <th scope="col">{firstColumn}</th>
-                {series.map((s) => <th scope="col" key={s.key}>{s.name}</th>)}
+                {lines.map((s) => <th scope="col" key={s.key}>{s.name}</th>)}
                 {band && <th scope="col">{band.name}</th>}
                 {extra && <th scope="col">{extra.name}</th>}
               </tr>
@@ -115,14 +162,14 @@ function TimeChart({ title, rows, series, ticks, yTicks, label, format, axisForm
               {rows.map((row) => (
                 <tr key={row.i}>
                   <th scope="row">{label(row)}</th>
-                  {series.map((s) => <td key={s.key}>{cell(row, s.key, format)}</td>)}
+                  {lines.map((s) => <td key={s.key}>{cell(row, s.key, format)}</td>)}
                   {band && <td>{bandCell(row)}</td>}
                   {extra && <td>{cell(row, extra.key, extra.format)}</td>}
                 </tr>
               ))}
             </tbody>
           </table>
-        </div>
+        </div>}
       </details>
     </figure>
   );
@@ -145,28 +192,38 @@ function niceTicks(low: number, high: number, steps: number[]): number[] {
   return Array.from({ length: count }, (_, i) => (first + i) * step);
 }
 
-/** Hourly load for one day. The axis starts near the data, not at zero, so the lines can be told apart. */
-export function HourlyChart({ hours, shown, withActual = false, notes, caption }: {
+/** Hourly load for a day, or for several in a row. The axis starts near the data, not at zero, so the lines can be told apart,
+ *  and covers every model, so it stays put as they're turned on and off. */
+export function HourlyChart({ hours, selection, values, format, meaning, withActual = false, caption }: {
   hours: Hour[];
-  shown: Id[];
+  selection: Selection;
+  values: ByForecast; // the number to show on each model's tab
+  format: (value: number) => string;
+  meaning: string;
   withActual?: boolean;
-  notes?: ByForecast; // each forecast's error, to show beside its name
   caption: string;
 }) {
-  const made = shown.filter((id) => hours.some((h) => typeof h.forecast_mw[id] === "number"));
-  const hasRange = made.includes("average") && hours.some((h) => h.low_mw !== null);
-  const values = hours
-    .flatMap((h) => [...made.map((id) => h.forecast_mw[id]), withActual ? h.actual_mw : null, ...(hasRange ? [h.low_mw, h.high_mw] : [])])
+  const made = IDS.filter((id) => hours.some((h) => typeof h.forecast_mw[id] === "number"));
+  const shown = made.filter((id) => selection.shown.includes(id));
+  const hasRange = shown.includes("average") && hours.some((h) => h.low_mw !== null);
+  const all = hours
+    .flatMap((h) => [...made.map((id) => h.forecast_mw[id]), withActual ? h.actual_mw : null, h.low_mw, h.high_mw])
     .filter((v) => typeof v === "number");
-  if (!values.length) return <p className="empty">None of the chosen models made this forecast.</p>;
+  if (!all.length) return <p className="empty">No finished forecasts to show here.</p>;
+  const midnights = hours.flatMap((h, i) => (h.day && h.day !== hours[i - 1]?.day ? [i] : []));
+  const several = midnights.length > 1;
+  const every = Math.ceil(midnights.length / 7);
   return (
     <TimeChart
-      title="Electricity use by hour, in megawatts (MW)"
+      tabs={<ModelTabs selection={selection} values={values} format={format} meaning={meaning} />}
+      unit="Megawatts (MW)"
+      actual={withActual ? ACTUAL : undefined}
       rows={hours.map(({ forecast_mw, ...h }, i) => ({ ...h, ...forecast_mw, i }))}
-      series={[...(withActual ? [ACTUAL] : []), ...seriesOf(made, notes)]}
-      ticks={hours.flatMap((h, i) => (h.hour % 6 === 0 ? [i] : []))}
-      yTicks={niceTicks(Math.min(...values), Math.max(...values), [50, 100, 200, 250, 500])}
-      label={(row) => clock(row.hour as number)}
+      series={seriesOf(shown)}
+      ticks={several ? midnights.filter((_, i) => i % every === 0) : hours.flatMap((h, i) => (h.hour % 3 === 0 ? [i] : []))}
+      yTicks={niceTicks(Math.min(...all), Math.max(...all), [50, 100, 200, 250, 500])}
+      label={(row) => (several ? `${weekday(row.day as string)}, ${clock(row.hour as number)}` : clock(row.hour as number))}
+      tickLabel={several ? (row) => shortDay(row.day as string) : undefined}
       format={mw}
       axisFormat={(v) => v.toLocaleString("en-US")}
       caption={caption}
@@ -177,24 +234,26 @@ export function HourlyChart({ hours, shown, withActual = false, notes, caption }
   );
 }
 
-/** Average error of each chosen forecast, over days, months or hours of the day. */
-export function ErrorChart({ points, shown, title, caption, firstColumn, labels = 5 }: {
+/** Average error of each forecast, over days, months or hours of the day. */
+export function ErrorChart({ points, selection, values, meaning, caption, firstColumn, labels = 6 }: {
   points: { label: string; error_pct: ByForecast }[];
-  shown: Id[];
-  title?: string;
+  selection: Selection;
+  values: ByForecast;
+  meaning: string;
   caption: string;
   firstColumn: string;
   labels?: number; // about how many to write under the chart
 }) {
-  const values = points.flatMap((p) => shown.map((id) => p.error_pct[id])).filter((v) => typeof v === "number");
+  const all = points.flatMap((p) => IDS.map((id) => p.error_pct[id])).filter((v) => typeof v === "number");
   const every = Math.max(1, Math.ceil(points.length / labels));
   return (
     <TimeChart
-      title={title}
+      tabs={<ModelTabs selection={selection} values={values} format={pct} meaning={meaning} />}
+      unit="Average error, lower is better"
       rows={points.map((p, i) => ({ label: p.label, ...p.error_pct, i }))}
-      series={seriesOf(shown)}
+      series={seriesOf(selection.shown)}
       ticks={points.flatMap((_, i) => (i % every === 0 ? [i] : []))}
-      yTicks={niceTicks(0, Math.max(4, ...values), [1, 2, 5, 10, 20])}
+      yTicks={niceTicks(0, Math.max(4, ...all), [1, 2, 5, 10, 20])}
       label={(row) => row.label as string}
       format={pct}
       axisFormat={(v) => `${v}%`}

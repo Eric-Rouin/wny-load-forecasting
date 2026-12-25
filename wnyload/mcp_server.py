@@ -183,6 +183,14 @@ def past_hours(p: pd.DataFrame) -> list[dict]:
             for t, row in p.iterrows()]
 
 
+def finished_hours(d: dict) -> list[dict]:
+    """A finished live day as published, one list per line, turned into one entry per hour."""
+    return [{"hour": hour, "actual_mw": d["actual_mw"][i],
+             "forecast_mw": {n: values[i] for n, values in d["forecast_mw"].items()},
+             "low_mw": d["low_mw"][i], "high_mw": d["high_mw"][i], "temp_f": d["temp_f"][i]}
+            for i, hour in enumerate(d["hour"])]
+
+
 # ---- The tools ----
 
 @server.tool(annotations=READ_ONLY)
@@ -207,8 +215,8 @@ def get_forecast(
 ) -> dict[str, Any]:
     """Get every model's hourly forecast for one day, with the actual load if the day is over.
 
-    Works for the newest live forecast, the last finished live day, and any day in the two-year test.
-    For other live days only the daily errors are published.
+    Works for the newest live forecast, the finished live days of the last year, and any day in the
+    two-year test. For older live days only the daily errors are published.
     """
     p = past()
     if day is not None and (p["day"] == day).any():
@@ -216,7 +224,7 @@ def get_forecast(
         return {"source": "past_data", **describe_day(day), "error_pct": ranked(errors), "hours": past_hours(hours)}
 
     now = live()
-    newest, last = now["forecast"], now.get("last_scored")
+    newest = now["forecast"]
     if newest and (day is None or str(day) == newest["day"]):
         target = date.fromisoformat(newest["day"])
         peaks = {n: max(h["forecast_mw"][n] for h in newest["hours"])
@@ -228,13 +236,13 @@ def get_forecast(
         if target < config.local_today():
             out["warning"] = "This forecast is for a past day, so the daily job seems to have missed a run."
         return out
-    if last and str(day) == last["day"]:
-        return {"source": "live", **describe_day(day), "error_pct": ranked(pd.Series(last["error_pct"], dtype=float)),
-                "hours": last["hours"]}
     scores = live_errors()
     if day in scores.index:
-        return {"source": "live", **describe_day(day), "error_pct": ranked(scores.loc[day]),
-                "note": "Only the daily errors are published for this day, not the hours."}
+        out = {"source": "live", **describe_day(day), "error_pct": ranked(scores.loc[day])}
+        finished = next((d for d in now.get("history", []) if d["day"] == str(day)), None)
+        if finished is None:
+            return {**out, "note": "Only the daily errors are published for this day, not the hours."}
+        return {**out, "hours": finished_hours(finished)}
     raise ToolError(f"There is no forecast for {day or 'any day yet'}. {coverage()}")
 
 
