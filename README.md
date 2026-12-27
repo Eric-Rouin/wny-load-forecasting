@@ -117,8 +117,9 @@ computer runs low on memory.
 2. forecasts tomorrow with every model, plus a likely range, into `reports/live/forecasts/`,
 3. scores every live forecast whose day is over against the actual load
    (`reports/live/scores.csv`: MAPE, MAE and bias for each model and NYISO, per day),
-4. writes `reports/live/public/comparison.json`, the file the site reads,
-5. logs the run to `reports/live/runs.csv` and `reports/live/daily.log`.
+4. writes a few sentences about tomorrow for the page (see [below](#the-daily-summary)),
+5. writes `reports/live/public/comparison.json`, the file the site reads,
+6. logs the run to `reports/live/runs.csv` and `reports/live/daily.log`.
 
 Days missed while the machine was off are scored on the next run. It exits with status 1
 if any step failed. If only some models failed, `runs.csv` says `warning` and why. Only this job writes to `reports/live/`, so those scores measure the
@@ -167,6 +168,30 @@ To put it on the internet, create a tunnel in the Cloudflare dashboard, route a 
 need to be opened.
 
 ![Example forecast](reports/figures/example_forecast.png)
+
+### The daily summary
+
+A few sentences above the first graph say what tomorrow should look like. Code writes them every day.
+When my own PC is on, a language model running on its graphics card (Qwen3.8 27B) writes them instead,
+and the page says which of the two you are reading.
+
+The model only does the wording. Code (`wnyload/summary.py`) picks what stands out, such as a holiday, a
+jump from last week or a big gap with NYISO, and works out every number. It then checks the model's text
+against those facts: each number, whether differences go up or down, the date, and any holiday. A text
+that fails is never shown. After three failures the code's own text stays. The check was built after the
+first trial of 60 days, in which every number was right but the model called July 3 Independence Day.
+It can't catch every possible mistake, so all answers are kept in `reports/live/ai_summaries.jsonl`.
+
+The home server has no graphics card, so it asks the PC over the home network:
+
+1. On the PC, install [Ollama](https://ollama.com) and add a model named `qwen3.8-27b-small`
+   (I use Unsloth's 14 GB version, `UD-IQ4_XS`). It needs 15.5 GB free on the graphics card.
+2. Run `python -m wnyload.summary_server --listen 0.0.0.0 --allow <the server's address>` there, and allow
+   only that address in the firewall. This small program keeps Ollama itself closed to the network, and
+   refuses while something else, such as a game, is using the card.
+3. On the server, put `SUMMARY_PC=http://<the PC's address>:8765` in a file named `.env`. The daily job
+   then asks once. To keep trying until the PC is on, schedule this every half hour until the evening:
+   `docker compose run --rm daily python -m wnyload.ai_summary`.
 
 ### Testing the page
 
@@ -564,3 +589,4 @@ and `reports/model_tuning.csv`. The other experiments' are in
    see Results)
 5. ~~Dashboard~~ (done: `web/`, published from the home server through Cloudflare Tunnel)
 6. ~~Let an AI assistant look up forecasts and scores~~ (done: `wnyload/mcp_server.py`)
+7. ~~A daily summary, written by AI when my PC is on~~ (done: `wnyload/ai_summary.py`)

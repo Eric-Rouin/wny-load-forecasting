@@ -5,8 +5,11 @@ Run it every morning shortly after config.ISSUE_HOUR (local time). Each run
   2. forecasts every hour of tomorrow, with each model, into reports/live/forecasts/,
   3. scores every live forecast whose day is complete in the actual-load data, rebuilding
      reports/live/scores.csv, so days missed while the machine was off are scored later,
-  4. rewrites reports/live/public/comparison.json, the file the website reads,
-  5. appends one line to reports/live/runs.csv and its full output to reports/live/daily.log.
+  4. writes a few sentences about tomorrow (wnyload/summary.py),
+  5. rewrites reports/live/public/comparison.json, the file the website reads,
+  6. appends one line to reports/live/runs.csv and its full output to reports/live/daily.log,
+  7. asks a computer with a graphics card for an AI-written version of 4, if one is set up and on
+     (wnyload/ai_summary.py).
 
 Only this job writes to reports/live/. Its forecasts were issued the day before with
 weather *forecasts*, so their scores are the model's real accuracy. Backfills made with
@@ -19,6 +22,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import os
 import sys
 import traceback
 from contextlib import redirect_stderr, redirect_stdout
@@ -27,7 +31,7 @@ from zoneinfo import ZoneInfo
 
 import pandas as pd
 
-from . import config, dashboard_data, data_nyiso, lineup
+from . import ai_summary, config, dashboard_data, data_nyiso, lineup, summary
 from .forecast import LIVE_FORECASTS, forecast_day, report, save
 
 LIVE = config.REPORTS / "live"
@@ -95,6 +99,14 @@ def print_score_summary(scores: pd.DataFrame) -> None:
                   f"{_mapes(same.select_dtypes('number').mean())}")
 
 
+def write_summary(day: date, out: pd.DataFrame, load: pd.Series, scores: pd.DataFrame) -> None:
+    last = None
+    if len(scores) and scores.iloc[-1][["average_mape_pct", "nyiso_mape_pct"]].notna().all():
+        last = tuple(scores.iloc[-1][["day", "average_mape_pct", "nyiso_mape_pct"]])
+    ai_summary.start(summary.facts(day, out["forecast_mw"], out["temperature_f"], out["nyiso_forecast_mw"], load,
+                                   out.attrs["high_last_week_f"], last))
+
+
 def append_run(row: dict) -> None:
     new = not RUNS.exists()
     with RUNS.open("a", newline="", encoding="utf-8") as fh:
@@ -114,7 +126,7 @@ def run(refresh: bool = True) -> int:
         print(f"Warning: running before the {config.ISSUE_HOUR}:00 issue time, so the most recent "
               "load hours aren't available yet.")
 
-    load = None
+    out = load = None
     try:
         out, load = forecast_day(target, refresh=refresh)
         save(target, out, load, LIVE_FORECASTS)
@@ -140,9 +152,16 @@ def run(refresh: bool = True) -> int:
         traceback.print_exc()
         errors.append(f"scoring: {exc}")
     else:
+        if out is not None:
+            try:
+                write_summary(target, out, load, scores)
+            except Exception as exc:  # the page has a plainer sentence of its own
+                traceback.print_exc()
+                warnings.append(f"no summary: {exc}")
         try:
             dashboard_data.write(dashboard_data.build(
-                LIVE_FORECASTS, load, nyiso_latest, scores, run_at=record["run_at"], ok=not errors))
+                LIVE_FORECASTS, load, nyiso_latest, scores, run_at=record["run_at"], ok=not errors,
+                summary_of=ai_summary.for_page))
         except Exception as exc:
             traceback.print_exc()
             errors.append(f"dashboard: {exc}")
@@ -151,6 +170,10 @@ def run(refresh: bool = True) -> int:
     record["error"] = "; ".join(errors + warnings)
     append_run(record)
     print(f"Run {record['status']}" + (f": {record['error']}" if errors else ""))
+    try:
+        print(ai_summary.update(os.environ.get("SUMMARY_PC")))
+    except Exception:  # an extra: whatever happens here, the day's work is done
+        traceback.print_exc()
     return 1 if errors else 0
 
 

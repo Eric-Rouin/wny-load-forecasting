@@ -16,21 +16,20 @@ from __future__ import annotations
 import json
 import os
 import time
-from datetime import date, timedelta
+from datetime import date
 from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
-import holidays
 import pandas as pd
 import requests
-from dateutil.easter import easter
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from pydantic import Field
 
 from . import config, lineup
+from .features import special_day
 
 PAST = config.REPORTS / "test_forecasts.csv"
 LIVE = os.environ.get("WNYLOAD_LIVE_DATA", "https://wny-load.ericrouin.com/data/comparison.json")
@@ -153,23 +152,6 @@ def coverage() -> str:
     if now["forecast"]:
         text += f" The newest live forecast is for {now['forecast']['day']}."
     return text
-
-
-def special_day(day: date) -> str | None:
-    """The day's holiday, if any, including the unofficial ones that lower demand."""
-    official = holidays.country_holidays("US", subdiv="NY", years=[day.year]).get(day)
-    if official:
-        return official
-    before = holidays.country_holidays("US", subdiv="NY", years=[day.year]).get(day - timedelta(days=1), "")
-    if "Thanksgiving" in before:
-        return "Day after Thanksgiving"
-    if day == easter(day.year):
-        return "Easter"
-    if day == easter(day.year) - timedelta(days=2):
-        return "Good Friday"
-    if day.month == 12 and day.day >= 24:
-        return {24: "Christmas Eve", 31: "New Year's Eve"}.get(day.day, "Between Christmas and New Year")
-    return None
 
 
 def describe_day(day: date) -> dict:

@@ -104,7 +104,7 @@ def forecast_day(day: date, refresh: bool = True) -> tuple[pd.DataFrame, pd.Seri
     """Hourly forecast for `day`, plus the full actual-load series it was built from.
 
     `out.attrs` records how many hours the models trained on, the last load hour they could
-    see, and "warnings" about any that didn't work.
+    see, the high temperature a week before `day`, and "warnings" about any that didn't work.
     """
     if refresh:
         refresh_data()
@@ -154,6 +154,8 @@ def forecast_day(day: date, refresh: bool = True) -> tuple[pd.DataFrame, pd.Seri
         out["nyiso_forecast_mw"] = float("nan")
     out["actual_mw"] = load.reindex(hours)
     out["temperature_f"] = weather.reindex(hours)["temperature_2m"] * 9 / 5 + 32
+    week_ago = weather["temperature_2m"].reindex(target_hours(day - timedelta(days=7)))
+    out.attrs["high_last_week_f"] = None if week_ago.isna().any() else float(week_ago.max() * 9 / 5 + 32)
     out.attrs["train_hours"] = len(train)
     out.attrs["load_through"] = known.index.max()
     out.attrs["warnings"] = warnings

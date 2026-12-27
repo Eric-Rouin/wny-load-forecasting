@@ -16,6 +16,9 @@ export type Hour = {
   temp_f: number | null;
 };
 
+/** A few sentences about the day, checked against the numbers if a language model wrote them. */
+export type Summary = { by: "code" | "ai"; text: string };
+
 export type Score = { day: string; error_pct: ByForecast };
 export type Group = { name: string; share_pct: number; error_pct: WithLastWeek };
 /** A finished day: one list per line, with a value for each hour. */
@@ -33,7 +36,7 @@ type Average = { days: number; error_pct: ByForecast };
 export type Comparison = {
   run_at: string;
   ok: boolean;
-  forecast: { day: string; peak: { hour: number; mw: number }; missing: Id[]; hours: Hour[] } | null;
+  forecast: { day: string; peak: { hour: number; mw: number }; missing: Id[]; hours: Hour[]; summary?: Summary | null } | null;
   history: FinishedDay[]; // forecasts really made the day before, oldest first; up to a year
   scores: Score[];
   live: { all_models: Average | null; before: Average | null };

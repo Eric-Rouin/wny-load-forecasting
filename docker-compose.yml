@@ -1,4 +1,5 @@
 # Run the daily job once:   docker compose run --rm daily
+# Ask for an AI summary:    docker compose run --rm daily python -m wnyload.ai_summary
 # Start the dashboard:      docker compose up -d web      (then open http://localhost:8080)
 # Publish the dashboard:    docker compose up -d tunnel   (needs secrets/tunnel_token.txt)
 # Rebuild after git pull:   docker compose build daily web
@@ -12,6 +13,7 @@ services:
       - ./reports:/app/reports
     environment:
       TZ: America/New_York
+      SUMMARY_PC: ${SUMMARY_PC:-}  # optional, from .env: the computer that writes AI summaries (see README)
 
   web:
     build: ./web

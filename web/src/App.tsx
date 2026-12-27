@@ -1,6 +1,6 @@
 import { useEffect, useState, type CSSProperties } from "react";
 import { ErrorChart, HourlyChart, LineKey, type Selection } from "./charts";
-import { hoursOf, loadComparison, lowest, peak, type ByForecast, type Comparison, type Group, type Score } from "./data";
+import { hoursOf, loadComparison, lowest, peak, type ByForecast, type Comparison, type Group, type Score, type Summary } from "./data";
 import { addDays, clock, longDay, mw, pct, relativeDay, runTime, shortDay, shortMonth } from "./format";
 import { color, FORECASTS, IDS, isDashed, type Id } from "./models";
 
@@ -147,7 +147,7 @@ function Scoreboard({ data }: { data: Comparison }) {
 
 function Forecast({ data, selection }: { data: Comparison; selection: Selection }) {
   if (!data.forecast) return null;
-  const { day, hours, peak: headline, missing } = data.forecast;
+  const { day, hours, peak: headline, missing, summary } = data.forecast;
   const when = relativeDay(day);
   const theirs = peak(hours, "nyiso");
   const temps = hours.flatMap((h) => (h.temp_f === null ? [] : [h.temp_f]));
@@ -159,11 +159,13 @@ function Forecast({ data, selection }: { data: Comparison; selection: Selection 
         <h2>{when === "past" ? "Latest forecast" : when === "today" ? "Today’s forecast" : "Tomorrow’s forecast"}</h2>
         <p>{longDay(day)}</p>
       </div>
-      <p className="summary">
-        Demand should peak at <strong>{mw(headline.mw)}</strong> in the hour starting at {clock(headline.hour)}.
-        {theirs && <> NYISO expects a peak of {mw(theirs.mw)}{theirs.hour === headline.hour ? " in the same hour" : ` at ${clock(theirs.hour)}`}.</>}
-        {temps.length > 0 && <> Buffalo’s forecast is {Math.min(...temps)} to {Math.max(...temps)}°F.</>}
-      </p>
+      {summary ? <SummaryText {...summary} /> : (
+        <p className="summary">
+          Demand should peak at <strong>{mw(headline.mw)}</strong> in the hour starting at {clock(headline.hour)}.
+          {theirs && <> NYISO expects a peak of {mw(theirs.mw)}{theirs.hour === headline.hour ? " in the same hour" : ` at ${clock(theirs.hour)}`}.</>}
+          {temps.length > 0 && <> Buffalo’s forecast is {Math.min(...temps)} to {Math.max(...temps)}°F.</>}
+        </p>
+      )}
       {(when === "past" || !data.ok) && (
         <p className="notice">
           {when === "past"
@@ -187,6 +189,19 @@ function Forecast({ data, selection }: { data: Comparison; selection: Selection 
         </p>
       )}
     </section>
+  );
+}
+
+function SummaryText({ by, text }: Summary) {
+  return (
+    <div className="summary">
+      <p>{text}</p>
+      <p className="small">
+        {by === "ai"
+          ? "Written by AI (Qwen, running on my own graphics card) and checked by code."
+          : "Written by code."}
+      </p>
+    </div>
   );
 }
 

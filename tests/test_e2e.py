@@ -194,6 +194,15 @@ def test_forecast_numbers(live_server: str, page) -> None:
     expect(page.locator("footer")).to_contain_text("Last updated December 23 at 9:31 AM EST.")
 
 
+def test_summary_says_who_wrote_it(live_server: str, page, data: dict) -> None:
+    text = "Christmas Eve should peak at 1,723 MW from 5 to 6 PM, with a high of 53°F."
+    for by, label in (("ai", "Written by AI (Qwen, running on my own graphics card) and checked by code."),
+                      ("code", "Written by code.")):
+        written = {**data, "forecast": {**data["forecast"], "summary": {"by": by, "text": text}}}
+        _open_with(page, live_server, written)
+        expect(_section(page, "Tomorrow’s forecast").locator(".summary p")).to_have_text([text, label])
+
+
 def test_history_shows_live_forecasts_and_actual_load(live_server: str, page, data: dict) -> None:
     page.goto(live_server)
     past = _section(page, "Past forecasts and actual demand")

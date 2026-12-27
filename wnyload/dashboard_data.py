@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+from collections.abc import Callable
 from datetime import date
 from pathlib import Path
 
@@ -126,13 +127,19 @@ def _backtest() -> dict | None:
 
 
 def build(folder: Path, load: pd.Series, nyiso_latest: pd.Series, scores: pd.DataFrame,
-          run_at: str, ok: bool) -> dict:
-    """Everything the page shows. Missing values become null, never NaN."""
+          run_at: str, ok: bool, summary_of: Callable[[str], dict | None] = lambda day: None) -> dict:
+    """Everything the page shows. Missing values become null, never NaN.
+
+    `summary_of` gives the short text about a day, and who wrote it (see wnyload/ai_summary.py).
+    """
     frames = {str(forecast_day_of(p)): read_forecast(p, load, nyiso_latest)
               for p in sorted(folder.glob("forecast_*.csv"))}
     scored = [{"day": str(row["day"]), "error_pct": _errors(row, "mape_pct", 2)} for _, row in scores.iterrows()]
     history = [_finished_day(s["day"], frames[s["day"]]) for s in scored[-HISTORY_DAYS:]]
-    return {"format": FORMAT, "run_at": run_at, "ok": ok, "forecast": _latest(*list(frames.items())[-1]) if frames else None,
+    latest = _latest(*list(frames.items())[-1]) if frames else None
+    if latest:
+        latest["summary"] = summary_of(latest["day"])
+    return {"format": FORMAT, "run_at": run_at, "ok": ok, "forecast": latest,
             "history": history, "scores": scored, "live": _live(scores), "past_data": _backtest()}
 
 

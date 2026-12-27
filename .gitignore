@@ -6,6 +6,7 @@ __pycache__/
 *.pyc
 .pytest_cache/
 .venv/
+.env
 .venv-gpu/
 .ipynb_checkpoints/
 reports/live/

@@ -43,6 +43,23 @@ def holiday_sizes(years: range) -> dict[date, float]:
     return sizes
 
 
+def special_day(day: date) -> str | None:
+    """The day's holiday, if any, including the unofficial ones that lower demand."""
+    official = holidays.country_holidays("US", subdiv="NY", years=[day.year]).get(day)
+    if official:
+        return official
+    before = holidays.country_holidays("US", subdiv="NY", years=[day.year]).get(day - timedelta(days=1), "")
+    if "Thanksgiving" in before:
+        return "Day after Thanksgiving"
+    if day == easter(day.year):
+        return "Easter"
+    if day == easter(day.year) - timedelta(days=2):
+        return "Good Friday"
+    if day.month == 12 and day.day >= 24:
+        return {24: "Christmas Eve", 31: "New Year's Eve"}.get(day.day, "Between Christmas and New Year")
+    return None
+
+
 HOLIDAY_INPUTS = {"holiday": 0, "holiday_d1": 1, "holiday_d2": 2, "holiday_d7": 7}  # days before the target
 
 
