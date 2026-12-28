@@ -4,7 +4,8 @@ The home server has no graphics card, so it asks this program (see wnyload/ai_su
 passes the request on to a language model in Ollama (https://ollama.com) on the same computer.
 Ollama itself stays closed to the network: it has no password, and could be told to download or
 delete models. This program can only write one short text at a time, and only does so when the
-card has room, so it never gets in the way of a game.
+card has room, so it never gets in the way of a game. If Ollama isn't running, this program starts
+it, without a window, and closes it again when the model has left the card.
 
 By default only this computer can reach it. To let the home server in:
   python -m wnyload.summary_server --listen 0.0.0.0 --allow <the server's address>
@@ -18,9 +19,12 @@ from __future__ import annotations
 import argparse
 import ctypes
 import json
+import os
+import shutil
 import subprocess
 import sys
 import threading
+import time
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -32,7 +36,12 @@ LOG = Path(__file__).resolve().parents[1] / "reports" / "summary_server.log"
 LONGEST = 8000  # characters in a request
 OPTIONS = {"temperature": 0.7, "num_ctx": 2048, "num_batch": 256, "num_predict": 200, "use_mmap": False}
 
+START_SECONDS = 30  # for Ollama to answer after it is started
+CLOSE_SECONDS = 75  # after the last text, by when the model has left the card
+
 _writing = threading.Lock()
+_started: subprocess.Popen | None = None  # Ollama, if this program started it
+_closing: threading.Timer | None = None
 
 
 class Busy(Exception):
@@ -43,6 +52,69 @@ def _ollama(path: str, body: dict | None = None, timeout: float = 5) -> dict:
     request = urllib.request.Request(OLLAMA + path, json.dumps(body).encode() if body else None, {"Content-Type": "application/json"})
     with urllib.request.urlopen(request, timeout=timeout) as answer:
         return json.load(answer)
+
+
+def _loaded() -> list[str]:
+    """The models on the card now. Raises OSError if Ollama isn't running."""
+    return [m["name"].removesuffix(":latest") for m in _ollama("/api/ps")["models"]]
+
+
+def _start_ollama() -> None:
+    global _started
+    installed = Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Ollama" / "ollama.exe"
+    program = str(installed) if installed.exists() else shutil.which("ollama")
+    if not program:
+        raise Busy("Ollama isn't installed")
+    _started = subprocess.Popen([program, "serve"], env=os.environ | {"OLLAMA_HOST": "127.0.0.1:11434"},  # this computer only
+                                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                creationflags=subprocess.CREATE_NO_WINDOW)
+    print("Started Ollama", flush=True)
+    end = time.monotonic() + START_SECONDS
+    while time.monotonic() < end and _started.poll() is None:
+        try:
+            _ollama("/api/version")
+            return
+        except OSError:
+            time.sleep(0.5)
+    _stop_ollama()
+    raise Busy("Ollama didn't start")
+
+
+def _stop_ollama() -> None:
+    """Close the Ollama that this program started, along with the programs it started itself."""
+    global _started
+    if _started and _started.poll() is None:
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(_started.pid)], capture_output=True, timeout=30,
+                       creationflags=subprocess.CREATE_NO_WINDOW)
+        print("Closed Ollama", flush=True)
+    _started = None
+
+
+def _close_later() -> None:
+    global _closing
+    if _closing:
+        _closing.cancel()
+    _closing = None
+    if _started:
+        _closing = threading.Timer(CLOSE_SECONDS, _close_if_unused)
+        _closing.daemon = True
+        _closing.start()
+
+
+def _close_if_unused() -> None:
+    if not _writing.acquire(blocking=False):
+        return  # a text is being written, which sets a new time to close at its end
+    try:
+        try:
+            in_use = bool(_loaded())  # by now, only somebody else's chat keeps a model there
+        except OSError:
+            in_use = False
+        if in_use:
+            _close_later()
+        else:
+            _stop_ollama()
+    finally:
+        _writing.release()
 
 
 def card_free_gb() -> float:
@@ -74,18 +146,21 @@ def write(prompt: str, seed: int) -> str:
         raise Busy("another text is being written")
     try:
         try:
-            loaded = [m["name"].removesuffix(":latest") for m in _ollama("/api/ps")["models"]]
+            loaded, running = _loaded(), True
         except OSError:
-            raise Busy("Ollama isn't running") from None
+            loaded, running = [], False
         if MODEL not in loaded:
             if (free := card_free_gb()) < CARD_GB:
                 raise Busy(f"the graphics card is in use ({free:.1f} GB of its memory is free, and the model needs {CARD_GB})")
             if (free := windows_free_gb()) < SPARE_GB + CARD_GB:
                 raise Busy(f"Windows is low on memory ({free:.1f} GB is left, page file included)")
+        if not running:
+            _start_ollama()
         answer = _ollama("/api/chat", {"model": MODEL, "messages": [{"role": "user", "content": prompt}], "stream": False,
                                        "think": False, "keep_alive": "1m", "options": OPTIONS | {"seed": seed}}, timeout=200)
         return answer["message"]["content"]
     finally:
+        _close_later()
         _writing.release()
 
 

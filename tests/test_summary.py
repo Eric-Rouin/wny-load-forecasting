@@ -232,3 +232,75 @@ def test_the_helper_writes_only_when_it_may(helper: str, monkeypatch: pytest.Mon
     assert refusal() == (503, "the graphics card is in use (6.0 GB of its memory is free, and the model needs 15.5)")
     monkeypatch.setattr(summary_server.Handler, "allowed", {"192.168.1.5"})
     assert refusal()[0] == 403
+
+
+class _Ollama:
+    """Stands in for the program: whether it runs, and which models it has loaded."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch, running: bool) -> None:
+        self.running, self.models, self.log = running, [], []
+        monkeypatch.setattr(summary_server, "_ollama", self.answer)
+        monkeypatch.setattr(summary_server.subprocess, "Popen", self.start)
+        monkeypatch.setattr(summary_server.subprocess, "run", self.stop)
+        monkeypatch.setattr(summary_server.subprocess, "CREATE_NO_WINDOW", 0, raising=False)  # Windows only
+        monkeypatch.setattr(summary_server.shutil, "which", lambda name: name)
+        monkeypatch.setattr(summary_server, "card_free_gb", lambda: 17.0)
+        monkeypatch.setattr(summary_server, "windows_free_gb", lambda: 40.0)
+        monkeypatch.setattr(summary_server, "_started", None)
+        monkeypatch.setattr(summary_server, "_closing", None)
+        monkeypatch.setattr(summary_server, "CLOSE_SECONDS", 3600)  # the tests close it themselves
+
+    def answer(self, path: str, body: dict | None = None, timeout: float = 0) -> dict:
+        if not self.running:
+            raise ConnectionRefusedError
+        return {"models": [{"name": m} for m in self.models], "message": {"content": "A text"}}
+
+    def start(self, command: list[str], **more) -> "_Ollama":
+        assert command[1:] == ["serve"] and more["env"]["OLLAMA_HOST"].startswith("127.0.0.1")
+        self.running, self.pid = True, 1234
+        self.log.append("started")
+        return self
+
+    def stop(self, command: list[str], **more) -> None:
+        assert command[0] == "taskkill" and command[-1] == "1234"
+        self.running = False
+        self.log.append("closed")
+
+    def poll(self) -> int | None:
+        return None if self.running else 0
+
+
+def test_the_helper_starts_ollama_and_closes_it_when_unused(monkeypatch: pytest.MonkeyPatch) -> None:
+    ollama = _Ollama(monkeypatch, running=False)
+    assert summary_server.write("Write.", 1) == summary_server.write("Write.", 2) == "A text"
+    assert ollama.log == ["started"]
+    ollama.models = ["somebody-elses-chat"]
+    summary_server._close_if_unused()
+    assert ollama.running
+    ollama.models = []
+    summary_server._close_if_unused()
+    assert ollama.log == ["started", "closed"]
+    assert summary_server.write("Write.", 3) == "A text"  # and it can start again
+    summary_server._closing.cancel()
+
+
+def test_the_helper_leaves_ollama_as_it_was(monkeypatch: pytest.MonkeyPatch) -> None:
+    ollama = _Ollama(monkeypatch, running=True)  # opened by the user
+    summary_server.write("Write.", 1)
+    assert summary_server._closing is None
+    summary_server._close_if_unused()
+    assert ollama.running and ollama.log == []
+    ollama.running = False
+    monkeypatch.setattr(summary_server, "card_free_gb", lambda: 6.0)  # a game is running
+    with pytest.raises(summary_server.Busy, match="graphics card is in use"):
+        summary_server.write("Write.", 1)
+    assert ollama.log == []
+
+
+def test_the_helper_says_so_if_ollama_doesnt_start(monkeypatch: pytest.MonkeyPatch) -> None:
+    ollama = _Ollama(monkeypatch, running=False)
+    monkeypatch.setattr(ollama, "start", None)
+    monkeypatch.setattr(summary_server.subprocess, "Popen", lambda *a, **k: ollama)  # it stops at once
+    with pytest.raises(summary_server.Busy, match="didn't start"):
+        summary_server.write("Write.", 1)
+    assert summary_server._started is None
