@@ -86,8 +86,8 @@ def fine_tune(table: pd.DataFrame, scratch: Path, inputs: list[str] = INPUTS, se
     np.random.seed(0)
     torch.manual_seed(0)
     known = table[table[["load_mw", *inputs]].notna().all(axis=1).idxmax():]  # the first hours lack a 24-hour mean
-    if known[["load_mw", *inputs]].isna().any(axis=None):
-        raise ValueError("the training table has gaps")
+    if known[inputs].isna().any(axis=None):  # gaps in the load are fine, Chronos-2 skips them
+        raise ValueError("the training table has gaps in its inputs")
     series = from_list_of_dicts([{"target": known["load_mw"].to_numpy(np.float32),
                                   "past_covariates": {c: known[c].to_numpy(np.float32) for c in inputs},
                                   "future_covariates": {c: None for c in inputs}}], prediction_length=AHEAD)

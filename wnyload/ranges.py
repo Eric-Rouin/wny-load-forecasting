@@ -13,6 +13,7 @@ from pathlib import Path
 import pandas as pd
 
 from . import config, lineup
+from .data_nyiso import excluded
 
 DAYS = 60
 MIN_DAYS = 21
@@ -29,7 +30,8 @@ def past_errors(load: pd.Series, folder: Path) -> pd.Series:
     parts = []
     if config.REPLAYED_ERRORS.exists():
         replayed = pd.read_csv(config.REPLAYED_ERRORS, index_col="hour_utc")["error_mw"]
-        parts.append(replayed.set_axis(pd.to_datetime(replayed.index, utc=True)))
+        replayed.index = pd.to_datetime(replayed.index, utc=True)
+        parts.append(replayed[~excluded(replayed.index)])
     for path in sorted(folder.glob("forecast_*.csv")):
         f = pd.read_csv(path, index_col="hour_utc")
         made_from = [f"{m}_mw" for m in lineup.IN_AVERAGE]

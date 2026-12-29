@@ -20,6 +20,7 @@ import time
 import zipfile
 from datetime import date, timedelta
 
+import numpy as np
 import pandas as pd
 import requests
 
@@ -136,8 +137,16 @@ def _to_utc(stamps: pd.Series, tz_labels: pd.Series | None) -> pd.Series:
     return local.dt.tz_convert("UTC")
 
 
+def excluded(hours: pd.DatetimeIndex) -> np.ndarray:
+    """Which of these hours are in config.EXCLUDED_LOAD."""
+    out = np.zeros(len(hours), dtype=bool)
+    for first, end in config.EXCLUDED_LOAD:
+        out |= (hours >= pd.Timestamp(first, tz="UTC")) & (hours < pd.Timestamp(end, tz="UTC"))
+    return out
+
+
 def load_actuals() -> pd.Series:
-    """Hourly actual load for the zone (MW), indexed by UTC hour-beginning."""
+    """Hourly actual load for the zone (MW), indexed by UTC hour-beginning. Empty where excluded."""
     parts = []
     for _, df in _read_zip_csvs("palIntegrated"):
         df = df[df["Name"].str.upper() == config.ZONE_NAME_LOAD]
@@ -149,7 +158,8 @@ def load_actuals() -> pd.Series:
     s = s[~s.index.duplicated(keep="last")]
     s.index = pd.DatetimeIndex(s.index, tz="UTC").floor("h")
     s.name = "load_mw"
-    return s.groupby(level=0).mean()
+    s = s.groupby(level=0).mean()
+    return s.mask(excluded(s.index))
 
 
 def load_nyiso_forecast(days_ahead: int = 1, since: date | None = None) -> pd.Series:

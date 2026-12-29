@@ -105,7 +105,8 @@ def build_table(load: pd.Series, weather: pd.DataFrame) -> pd.DataFrame:
     last_known_utc = last_known_wall.tz_localize(config.LOCAL_TZ, nonexistent="shift_forward", ambiguous=True).tz_convert("UTC")
     df["load_last_known"] = load.reindex(last_known_utc).to_numpy()
 
-    daily_mean = load.groupby(local.tz_localize(None).normalize()).mean()
+    by_day = load.groupby(local.tz_localize(None).normalize())
+    daily_mean = by_day.mean().where(by_day.count() >= 23)  # the mean of half a day would mislead
     df["load_mean_d2"] = daily_mean.reindex(day - pd.Timedelta(days=2)).to_numpy()
 
     # Weather for the target hour

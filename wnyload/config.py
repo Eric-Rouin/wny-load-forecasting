@@ -34,6 +34,13 @@ WEATHER_VARS = [
 # History to download and use.
 START_DATE = "2018-01-01"
 
+# Load that NYISO published but that is treated as missing, in UTC: first hour, and the hour after
+# the last. Nothing learns from these hours, uses them as an input or is scored on them.
+#   December 8, 3 PM to December 9, 7 PM, 2026: within 5 minutes, 300 to 500 MW moved from zone A to
+#   its neighbor, zone B (Genesee), and 28 hours later back again, while their sum hardly changed.
+#   Probably a wrong meter between the two. Real extremes, such as heat waves, are never left out.
+EXCLUDED_LOAD = [("2026-12-08 20:00", "2026-12-10 00:00")]
+
 # Forecast setup: the forecast for every hour of day D is issued at
 # ISSUE_HOUR (local time) on day D-1. Features may only use load observed
 # at or before that moment. This is what keeps the backtest honest.
