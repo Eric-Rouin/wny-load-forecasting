@@ -4,8 +4,8 @@ import type { ByForecast, Hour } from "./data";
 import { clock, mw, pct, shortDay, weekday } from "./format";
 import { color, FORECASTS, IDS, isDashed, type Id } from "./models";
 
-/** Which forecasts are on, shared by every graph. `start` is what the page opens with. */
-export type Selection = { shown: Id[]; start: Id[]; set: (ids: Id[]) => void };
+/** Which forecasts are on. Each graph has its own. */
+export type Selection = { shown: Id[]; set: (ids: Id[]) => void };
 
 type Series = { key: string; name: string; color: string; dashed?: boolean };
 const RANGE = { name: "Likely range", color: "var(--average-range)", low: "low_mw", high: "high_mw" };
@@ -28,16 +28,12 @@ function ModelTabs({ selection, values, format, meaning }: {
   format: (value: number) => string;
   meaning: string;
 }) {
-  const { shown, start, set } = selection;
-  const same = (ids: Id[]) => ids.length === shown.length && ids.every((id) => shown.includes(id));
+  const { shown, set } = selection;
   return (
     <>
       <div className="tabs-head">
         <p>Click a model to turn its line on or off. {meaning}</p>
-        <div>
-          <button className="plain" disabled={same(IDS)} onClick={() => set(IDS)}>All on</button>
-          <button className="plain" disabled={same(start)} onClick={() => set(start)}>Reset</button>
-        </div>
+        <button className="plain" disabled={shown.length === 0} onClick={() => set([])}>Reset</button>
       </div>
       <div className="tabs" role="group" aria-label="Models on this graph">
         {IDS.map((id) => {
@@ -104,7 +100,7 @@ function TimeChart({ tabs, unit, actual, rows, series, ticks, yTicks, label, tic
           {actual && <li><LineKey color={actual.color} />{actual.name}</li>}
           {band && <li><BandKey color={band.color} />{band.name}</li>}
         </ul>
-        {series.length === 0 && <p className="none-on">No models are on. Pick one above.</p>}
+        {lines.length === 0 && <p className="none-on">No models are on. Pick one above.</p>}
         <div className="plot" role="img" aria-label={`${caption}. The same numbers are in the table below.`}>
           <ResponsiveContainer width="100%" height="100%">
             <ComposedChart data={rows} margin={{ top: 8, right: 12, bottom: 0, left: 0 }}>
@@ -116,7 +112,7 @@ function TimeChart({ tabs, unit, actual, rows, series, ticks, yTicks, label, tic
               <Tooltip isAnimationActive={false} cursor={{ stroke: "var(--ink-2)", strokeWidth: 1 }}
                 content={({ active, payload }) => {
                   const row = payload?.[0]?.payload as Row | undefined;
-                  if (!active || !row) return null;
+                  if (!active || !row || lines.length === 0) return null;
                   return (
                     <div className="tooltip">
                       <p>{label(row)}</p>
@@ -128,6 +124,9 @@ function TimeChart({ tabs, unit, actual, rows, series, ticks, yTicks, label, tic
                     </div>
                   );
                 }} />
+              {lines.length === 0 && ( // nothing to see, but the axes are only drawn when the graph has something in it
+                <Area dataKey={() => yTicks[0]!} stroke="none" fill="none" isAnimationActive={false} activeDot={false} />
+              )}
               {band && (
                 <Area dataKey={edges} name={band.name} fill={band.color} fillOpacity={1} stroke="none" type="linear"
                   isAnimationActive={false} dot={false} activeDot={false} />

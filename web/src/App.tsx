@@ -74,17 +74,21 @@ function startingPair({ past_data: past, forecast }: Comparison): Id[] {
   return [best, "nyiso"];
 }
 
+/** One graph's own choice of forecasts, so that its tabs and its Reset leave the other graphs alone. */
+function useSelection(opensWith: Id[]): Selection {
+  const [shown, set] = useState(opensWith);
+  return { shown, set };
+}
+
 function Results({ data }: { data: Comparison }) {
-  const [start] = useState(() => startingPair(data));
-  const [shown, set] = useState(start);
-  const selection: Selection = { shown, start, set };
+  const opensWith = startingPair(data);
   return (
     <>
-      <Forecast data={data} selection={selection} />
-      <History data={data} selection={selection} />
+      <Forecast data={data} opensWith={opensWith} />
+      <History data={data} opensWith={opensWith} />
       <Scoreboard data={data} />
-      <Strengths data={data} selection={selection} />
-      <LiveRecord data={data} selection={selection} />
+      <Strengths data={data} opensWith={opensWith} />
+      <LiveRecord data={data} opensWith={opensWith} />
     </>
   );
 }
@@ -114,6 +118,7 @@ function Scoreboard({ data }: { data: Comparison }) {
           <button aria-pressed={byLive} onClick={() => setByLive(true)}>Rank by live results</button>
         </div>
       )}
+      {!byLive && <p><PastTestNote /></p>}
       <div className="table-scroll">
         <table className="scoreboard">
           <thead>
@@ -157,6 +162,8 @@ function Scoreboard({ data }: { data: Comparison }) {
   );
 }
 
+const PastTestNote = () => <strong>The models’ results here are from a test on past data, not from live forecasts.</strong>;
+
 /** A table cell with an error as lit windows, one for each quarter of a percent, and a line where NYISO's end. */
 function Windows({ error, nyiso }: { error?: number | null; nyiso?: number | null }) {
   const count = (pct?: number | null) => Math.round((pct ?? 0) * 4);
@@ -167,7 +174,8 @@ function Windows({ error, nyiso }: { error?: number | null; nyiso?: number | nul
   );
 }
 
-function Forecast({ data, selection }: { data: Comparison; selection: Selection }) {
+function Forecast({ data, opensWith }: { data: Comparison; opensWith: Id[] }) {
+  const selection = useSelection(opensWith);
   if (!data.forecast) return null;
   const { day, hours, peak: headline, missing, summary } = data.forecast;
   const when = relativeDay(day);
@@ -237,18 +245,9 @@ function averages(scores: Score[]): ByForecast {
 
 const SPANS = [1, 7, 30];
 
-/** Why the record is younger than the site. The date is LIVE_SINCE in wnyload/config.py. */
-function RecordStart() {
-  return (
-    <p className="small after-chart">
-      The live record starts on December 30, 2026. A few earlier days aren’t counted, because the models had learned
-      from 28 hours of load data that looked wrong. They have since been trained again without those hours.
-    </p>
-  );
-}
-
 /** The live forecasts of finished days against what was really used, for a day, a week or a month at a time. */
-function History({ data, selection }: { data: Comparison; selection: Selection }) {
+function History({ data, opensWith }: { data: Comparison; opensWith: Id[] }) {
+  const selection = useSelection(opensWith);
   const { history, scores } = data;
   const first = history[0]?.day;
   const last = history.at(-1)?.day;
@@ -262,7 +261,6 @@ function History({ data, selection }: { data: Comparison; selection: Selection }
           Nothing to show yet. A day can be scored once it’s over and NYISO has published the actual numbers,
           so the first result appears about two days after the first forecast.
         </p>
-        <RecordStart />
       </section>
     );
   }
@@ -307,7 +305,6 @@ function History({ data, selection }: { data: Comparison; selection: Selection }
           {capitalized(listOf(absent.map(withArticle)))} made no live forecast for {start === end ? "this day" : "these days"}.
         </p>
       )}
-      <RecordStart />
     </section>
   );
 }
@@ -316,7 +313,8 @@ const VIEWS = { month: "By month", hour: "By hour of day", season: "By season", 
 
 const TWO_YEARS = "The number is its average error over the two-year test.";
 
-function Strengths({ data, selection }: { data: Comparison; selection: Selection }) {
+function Strengths({ data, opensWith }: { data: Comparison; opensWith: Id[] }) {
+  const selection = useSelection(opensWith);
   const [view, setView] = useState<keyof typeof VIEWS>("month");
   const past = data.past_data;
   if (!past) return null;
@@ -324,7 +322,7 @@ function Strengths({ data, selection }: { data: Comparison; selection: Selection
     <section>
       <h2>When each model does well</h2>
       <p>
-        <strong>The models’ results here are from a test on past data, not from live forecasts.</strong> Each model forecast days that
+        <PastTestNote /> Each model forecast days that
         were already over, using only what was known the day before. NYISO’s are the forecasts it published at the time.
       </p>
       <p>The average error is split four ways. No single forecast wins every time.</p>
@@ -377,7 +375,8 @@ function Groups({ groups }: { groups: Group[] }) {
   );
 }
 
-function LiveRecord({ data, selection }: { data: Comparison; selection: Selection }) {
+function LiveRecord({ data, opensWith }: { data: Comparison; opensWith: Id[] }) {
+  const selection = useSelection(opensWith);
   const recent = data.scores.slice(-CHART_DAYS);
   if (recent.length < 2) return null;
   return (

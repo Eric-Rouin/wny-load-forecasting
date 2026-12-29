@@ -160,9 +160,11 @@ def test_scoreboard_ranks_by_past_and_live(live_server: str, page, data: dict) -
     order = sorted(NAMES, key=lambda i: past[i])
     expect(names).to_contain_text([*(NAMES[i] for i in order), "Same hour last week"])
     expect(rows).to_contain_text([f"{past[i]:.2f}%" for i in [*order, "last_week"]])
+    expect(board).to_contain_text("from a test on past data, not from live forecasts")
 
     # 2. Ranking by live results reorders it by the errors made up above
     board.get_by_role("button", name="Rank by live results").click()
+    expect(board).not_to_contain_text("not from live forecasts")
     expect(names).to_contain_text([*LIVE_ORDER, "Same hour last week"])
     expect(rows.nth(0)).to_contain_text("1.00%")
     expect(rows.nth(5)).to_contain_text("4.50%")
@@ -286,17 +288,19 @@ def test_tabs_turn_models_on_and_off(live_server: str, page, data: dict) -> None
     expect(on).to_have_text([NAMES[best], "NYISO"])
     expect(lines).to_have_count(2)
 
-    # 2. A tab adds its line to every graph, and takes it away again
+    # 2. A tab adds its line to its own graph only, and takes it away again
     _tab(first, "xgboost").click()
     expect(lines).to_have_count(3)
-    for i in range(4):
-        expect(_tab(charts.nth(i), "xgboost")).to_have_attribute("aria-pressed", "true")
-    _tab(charts.nth(2), "xgboost").click()
+    for i in range(1, 4):
+        expect(_tab(charts.nth(i), "xgboost")).to_have_attribute("aria-pressed", "false")
+    _tab(first, "xgboost").click()
     expect(on).to_have_text([NAMES[best], "NYISO"])
 
     # 3. Every model fits on one graph, and the scale doesn't move
     scale = first.locator(".recharts-yAxis-tick-labels").text_content()
-    first.get_by_role("button", name="All on").click()
+    for model in NAMES:
+        if model not in (best, "nyiso"):
+            _tab(first, model).click()
     expect(on).to_have_text(list(NAMES.values()))
     expect(lines).to_have_count(len(NAMES))
     assert first.locator(".recharts-yAxis-tick-labels").text_content() == scale
@@ -306,14 +310,22 @@ def test_tabs_turn_models_on_and_off(live_server: str, page, data: dict) -> None
     _tab(first, "average").click()
     expect(first.locator(".keys")).not_to_contain_text("Likely range")
 
-    # 5. All of them can be off, and Reset goes back to the start
-    for model in NAMES:
-        if model != "average":
-            _tab(first, model).click()
-    expect(first).to_contain_text("No models are on.")
-    expect(lines).to_have_count(0)
-    first.get_by_role("button", name="Reset").click()
-    expect(on).to_have_text([NAMES[best], "NYISO"])
+    # 5. Reset turns off every line on its own graph. The history keeps the actual load.
+    for i, (before, after) in enumerate(((8, 0), (3, 1), (2, 0), (2, 0))):
+        chart = charts.nth(i)
+        expect(chart.locator(".recharts-line")).to_have_count(before)
+        scale = chart.locator(".recharts-yAxis-tick-labels").text_content()
+        chart.get_by_role("button", name="Reset").click()
+        expect(chart.get_by_text("No models are on.")).to_have_count(0 if after else 1)
+        expect(chart.locator(".recharts-yAxis-tick-labels")).to_have_text(scale)
+        expect(chart.locator(".tabs button[aria-pressed=true]")).to_have_count(0)
+        expect(chart.locator(".recharts-line")).to_have_count(after)
+        expect(chart.get_by_role("button", name="Reset")).to_be_disabled()
+
+    # 6. A tab still turns its line back on
+    _tab(first, best).click()
+    expect(on).to_have_text([NAMES[best]])
+    expect(lines).to_have_count(1)
 
 
 def test_past_data_views(live_server: str, page, data: dict) -> None:
@@ -365,7 +377,6 @@ def test_notices_when_something_is_wrong(live_server: str, page, data: dict) -> 
     _open_with(page, live_server, first)
     expect(_section(page, "Scoreboard").get_by_text("Not yet", exact=True)).to_have_count(len(NAMES))
     expect(_section(page, "Past forecasts and actual demand")).to_contain_text("Nothing to show yet.")
-    expect(_section(page, "Past forecasts and actual demand")).to_contain_text("The live record starts on December 30, 2026.")
 
     # 4. Days without a new forecast
     page.clock.set_fixed_time("2026-12-27T15:00:00Z")

@@ -147,7 +147,7 @@ button { font: inherit; color: inherit; background: none; border: 0; border-radi
 /* Model tabs, on top of each graph. Each one that is on takes its line's color. */
 .tabs-head { display: flex; justify-content: space-between; align-items: end; gap: 4px 24px; margin-top: 18px; font-size: 15px; color: var(--ink-2); }
 .tabs-head p { margin: 0 0 8px; max-width: none; }
-.tabs-head div { display: flex; gap: 18px; margin-bottom: 8px; white-space: nowrap; }
+.tabs-head button { margin-bottom: 8px; }
 .plain { color: var(--link); text-decoration: underline; text-underline-offset: 3px; }
 .plain:disabled { color: var(--ink-2); text-decoration: none; cursor: default; opacity: 0.6; }
 .tabs { display: grid; grid-template-columns: 1.35fr repeat(8, 1fr); gap: 6px; margin-bottom: 14px; font-size: 15px; }
@@ -163,7 +163,7 @@ button { font: inherit; color: inherit; background: none; border: 0; border-radi
 .chart { margin: 0; }
 .paper { position: relative; }
 .keys { display: flex; flex-wrap: wrap; gap: 2px 20px; margin: 0 0 6px; padding: 0; list-style: none; font-size: 15px; color: var(--ink-2); }
-.none-on { position: absolute; inset: 45% 0 auto; margin: 0; max-width: none; text-align: center; color: var(--ink-2); }
+.none-on { position: absolute; inset: 45% 12px auto 58px; margin: 0; font-size: 15px; max-width: none; text-align: center; color: var(--ink-2); }
 .line-key { display: inline-block; width: 18px; height: 3px; margin-right: 8px; vertical-align: middle; }
 .band-key { display: inline-block; width: 18px; height: 11px; margin-right: 8px; vertical-align: -1px; }
 .plot { height: 380px; }
