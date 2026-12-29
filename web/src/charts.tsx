@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useState, type CSSProperties, type ReactNode } from "react";
 import { Area, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import type { ByForecast, Hour } from "./data";
 import { clock, mw, pct, shortDay, weekday } from "./format";
@@ -44,9 +44,8 @@ function ModelTabs({ selection, values, format, meaning }: {
           const value = values[id];
           const on = shown.includes(id);
           return (
-            <button key={id} aria-pressed={on} disabled={typeof value !== "number"}
+            <button key={id} aria-pressed={on} style={{ "--tab": color(id) } as CSSProperties} disabled={typeof value !== "number"}
               onClick={() => set(IDS.filter((i) => (i === id) !== shown.includes(i)))}>
-              <LineKey color={on ? color(id) : "var(--off)"} dashed={isDashed(id)} />
               <span>{FORECASTS[id].name}</span>
               <small>{typeof value === "number" ? format(value) : "–"}</small>
             </button>
@@ -95,7 +94,6 @@ function TimeChart({ tabs, unit, actual, rows, series, ticks, yTicks, label, tic
 
   const [open, setOpen] = useState(false); // a month has hundreds of rows, so they wait until asked for
   const lines = actual ? [actual, ...series] : series;
-  const half = (yTicks[1]! - yTicks[0]!) / 2;
 
   return (
     <figure className="chart">
@@ -110,9 +108,7 @@ function TimeChart({ tabs, unit, actual, rows, series, ticks, yTicks, label, tic
         <div className="plot" role="img" aria-label={`${caption}. The same numbers are in the table below.`}>
           <ResponsiveContainer width="100%" height="100%">
             <ComposedChart data={rows} margin={{ top: 8, right: 12, bottom: 0, left: 0 }}>
-              <CartesianGrid stroke="var(--rule-minor)" horizontalValues={yTicks.slice(0, -1).map((v) => v + half)}
-                verticalValues={rows.length > 31 ? ticks : rows.map((_, i) => i)} />
-              <CartesianGrid stroke="var(--rule)" horizontalValues={yTicks} verticalValues={ticks} />
+              <CartesianGrid stroke="var(--rule)" horizontalValues={yTicks} vertical={false} />
               <XAxis {...AXIS} dataKey="i" type="number" domain={[0, rows.length - 1]} ticks={ticks}
                 tickFormatter={labelAt} axisLine={false} tickMargin={8} interval="equidistantPreserveStart" />
               <YAxis {...AXIS} domain={[yTicks[0]!, yTicks.at(-1)!]} ticks={yTicks} interval={0} axisLine={false} width={52}
@@ -137,9 +133,9 @@ function TimeChart({ tabs, unit, actual, rows, series, ticks, yTicks, label, tic
                   isAnimationActive={false} dot={false} activeDot={false} />
               )}
               {[...series, ...(actual ? [actual] : [])].map((s) => ( // what happened goes on top
-                <Line key={s.key} dataKey={s.key} name={s.name} stroke={s.color} strokeWidth={2.25} type="linear"
+                <Line key={s.key} dataKey={s.key} name={s.name} stroke={s.color} strokeWidth={s.key === "average" ? 3.5 : 2.25} type="linear"
                   strokeDasharray={s.dashed ? "6 5" : undefined} strokeLinecap={s.dashed ? "butt" : "round"} strokeLinejoin="round" isAnimationActive={false}
-                  dot={false} activeDot={{ r: 5, fill: s.color, stroke: "var(--paper)", strokeWidth: 2 }} />
+                  dot={false} activeDot={{ r: 5, fill: s.color, stroke: "var(--page)", strokeWidth: 2 }} />
               ))}
             </ComposedChart>
           </ResponsiveContainer>

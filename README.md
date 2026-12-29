@@ -182,7 +182,9 @@ Task Scheduler can't find plain `docker` when Docker Desktop is installed for on
 `web/` is a React and TypeScript page (built with Vite, charts by Recharts) that compares
 the models: tomorrow's forecasts, past live forecasts against the actual demand (up to a year), a scoreboard, and when each model
 does well (by month, hour, season and temperature). Tabs on top of each graph turn models on and off;
-it opens with the most accurate forecast and NYISO's. There is no API, and the page never touches the database: it loads the one JSON file the daily job
+it opens with the most accurate forecast and NYISO's. The skyline at the top is drawn from the day's forecast,
+one building per hour (`web/src/Skyline.tsx`), and the page opens in light or dark mode by the visitor's own clock.
+There is no API, and the page never touches the database: it loads the one JSON file the daily job
 writes, so all a visitor can reach is static files.
 
 ```bash
@@ -231,7 +233,7 @@ The home server has no graphics card, so it asks the PC over the home network:
 `tests/test_e2e.py` checks the site in a real browser with [Playwright](https://playwright.dev). It makes
 up a few days of forecasts whose errors are known exactly, scores them and writes the page's data with
 the daily job's own code, builds the page, and then clicks through it in headless Chromium: the rankings,
-tomorrow's numbers, the model buttons, the past-data views, every warning message, and the layout on a
+tomorrow's numbers, the skyline, the model buttons, the past-data views, every warning message, and the layout on a
 phone. GitHub Actions runs the tests on every push (`.github/workflows/ci.yml`).
 
 ```bash

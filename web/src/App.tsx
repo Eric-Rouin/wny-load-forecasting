@@ -3,6 +3,7 @@ import { ErrorChart, HourlyChart, LineKey, type Selection } from "./charts";
 import { hoursOf, loadComparison, lowest, peak, type ByForecast, type Comparison, type Group, type Score, type Summary } from "./data";
 import { addDays, clock, longDay, mw, pct, relativeDay, runTime, shortDay, shortMonth } from "./format";
 import { color, FORECASTS, IDS, isDashed, type Id } from "./models";
+import { Skyline } from "./Skyline";
 
 const GITHUB = "https://github.com/Eric-Rouin/wny-load-forecasting";
 const PORTFOLIO = "https://ericrouin.com";
@@ -29,8 +30,9 @@ export function App() {
           </div>
         </div>
         <p>
-          Seven models each predict how much electricity the Buffalo region will use tomorrow, hour by hour. {data && <Finding data={data} />}
+          Seven models each predict how much electricity the Buffalo region will use tomorrow, hour by hour, with the goal of beating NYISO’s forecast.
         </p>
+        {data?.forecast && <Skyline hours={data.forecast.hours} id={startingPair(data)[0]!} />}
       </header>
       {failed && <p className="notice" role="alert">The forecasts couldn’t be loaded. Please try again in a few minutes.</p>}
       {data && <Results data={data} />}
@@ -44,32 +46,24 @@ export function App() {
   );
 }
 
-/** Switches between dark, the default, and light. public/theme.js applies the choice on the next visit. */
+/** Switches between light and dark until the page is closed or reloaded. public/theme.js picks the one to open with, by the time of day. */
 function ThemeButton() {
   const [light, setLight] = useState(document.documentElement.dataset.theme === "light");
   const toggle = () => {
-    const theme = light ? "dark" : "light";
-    document.documentElement.dataset.theme = theme;
+    document.documentElement.dataset.theme = light ? "dark" : "light";
     setLight(!light);
-    try {
-      localStorage.setItem("theme", theme);
-    } catch {
-      // Storage can be blocked. The choice then lasts until the page is closed.
-    }
   };
   return <button className="plain" onClick={toggle}>{light ? "Dark mode" : "Light mode"}</button>;
 }
 
 /** The main result, in a sentence. */
-function Finding({ data }: { data: Comparison }) {
-  const past = data.past_data;
+function Result({ data: { past_data: past } }: { data: Comparison }) {
   const best = past && lowest(past.error_pct, OURS);
   if (!past || !best) return null;
   return (
-    <>
-      Over two years of past data, the best was {withArticle(best)}, off by {pct(past.error_pct[best]!)} in a typical
-      hour. NYISO, which runs the state’s power grid, was off by {pct(past.error_pct.nyiso!)}.
-    </>
+    <p className="result">
+      Over two years of past data, the best forecast was off by <strong>{pct(past.error_pct[best]!)}</strong> in a typical hour, and NYISO by <strong>{pct(past.error_pct.nyiso!)}</strong>.
+    </p>
   );
 }
 
@@ -105,17 +99,14 @@ function Scoreboard({ data }: { data: Comparison }) {
   const errors = byLive && liveErrors ? liveErrors : past.error_pct;
   const ranked = [...IDS].sort((a, b) => (errors[a] ?? Infinity) - (errors[b] ?? Infinity));
   const months = past.by_month.length;
-  const known = IDS.flatMap((id) => errors[id] ?? []);
-  const low = Math.floor(Math.min(...known) * 2) / 2;
-  const high = Math.ceil(Math.max(...known) * 2) / 2;
-  const at = (value: number) => `${((value - low) / (high - low || 1)) * 100}%`;
 
   return (
     <section>
       <h2>Scoreboard</h2>
+      <Result data={data} />
       <p>
         How far off each forecast is in a typical hour, as a share of the electricity really used. Lower is better.
-        The dashed line marks NYISO, so a dot to its left beat the grid operator.
+        Each lit window is a quarter of a percent<span className="wide-only">, and the dashed line marks NYISO</span>.
       </p>
       {liveErrors && (
         <div className="views" role="group" aria-label="Rank by">
@@ -124,11 +115,11 @@ function Scoreboard({ data }: { data: Comparison }) {
         </div>
       )}
       <div className="table-scroll">
-        <table className="scoreboard" style={{ "--nyiso-at": at(errors.nyiso ?? low) } as CSSProperties}>
+        <table className="scoreboard">
           <thead>
             <tr>
               <th scope="col">Forecast</th>
-              <td className="scale" aria-hidden="true"><div><span>{low}%</span><span>{high}%</span></div></td>
+              <td />
               <th scope="col">Past data<small>{shortMonth(past.first_month)} to {shortMonth(past.last_month)}</small></th>
               <th scope="col">Live{live.all_models && <small>{days(live.all_models.days)}</small>}</th>
               <th scope="col" className="wide-only">Beat NYISO<small>months of {months}</small></th>
@@ -136,11 +127,9 @@ function Scoreboard({ data }: { data: Comparison }) {
           </thead>
           <tbody>
             {ranked.map((id) => (
-              <tr key={id}>
+              <tr key={id} className={id === "nyiso" ? "nyiso-row" : undefined}>
                 <th scope="row">{FORECASTS[id].name}<small>{FORECASTS[id].kind}</small></th>
-                <td className="strip" aria-hidden="true">
-                  {typeof errors[id] === "number" && <div><i style={{ left: at(errors[id]), background: color(id) }} /></div>}
-                </td>
+                <Windows error={errors[id]} nyiso={errors.nyiso} />
                 <td className={byLive ? undefined : "ranked"}>{pct(past.error_pct[id]!)}</td>
                 <td className={byLive ? "ranked" : undefined}>{typeof liveErrors?.[id] === "number" ? pct(liveErrors[id]) : "Not yet"}</td>
                 <td className="wide-only">{id === "nyiso" ? "–" : past.months_beating_nyiso[id]}</td>
@@ -148,7 +137,7 @@ function Scoreboard({ data }: { data: Comparison }) {
             ))}
             <tr className="reference">
               <th scope="row">Same hour last week<small>No model at all, for scale</small></th>
-              <td className="off-scale" aria-hidden="true">off the scale</td>
+              <Windows error={past.error_pct.last_week} nyiso={errors.nyiso} />
               <td>{pct(past.error_pct.last_week)}</td>
               <td>–</td>
               <td className="wide-only">{past.months_beating_nyiso.last_week}</td>
@@ -165,6 +154,16 @@ function Scoreboard({ data }: { data: Comparison }) {
         {live.before && ` ${live.before.days === 1 ? "On the day" : `Over the ${live.before.days} days`} before all seven ran together, LightGBM was off by ${pct(live.before.error_pct.lightgbm!)} and NYISO by ${pct(live.before.error_pct.nyiso!)}.`}
       </p>
     </section>
+  );
+}
+
+/** A table cell with an error as lit windows, one for each quarter of a percent, and a line where NYISO's end. */
+function Windows({ error, nyiso }: { error?: number | null; nyiso?: number | null }) {
+  const count = (pct?: number | null) => Math.round((pct ?? 0) * 4);
+  return (
+    <td className="windows" aria-hidden="true" style={{ "--nyiso-count": count(nyiso) } as CSSProperties}>
+      <div>{Array.from({ length: count(error) }, (_, i) => <i key={i} />)}</div>
+    </td>
   );
 }
 

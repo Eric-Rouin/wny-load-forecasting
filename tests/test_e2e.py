@@ -198,6 +198,27 @@ def test_forecast_numbers(live_server: str, page) -> None:
     expect(page.get_by_role("link", name="My portfolio")).to_have_attribute("href", "https://ericrouin.com")
 
 
+def test_skyline_is_the_forecast(live_server: str, page, data: dict) -> None:
+    page.goto(live_server)
+    skyline, best = page.locator(".skyline"), min((i for i in NAMES if i != "nyiso"), key=lambda i: data["past_data"]["error_pct"][i])
+
+    # 1. A building for each hour, and the tower stands at the peak
+    expect(skyline.locator(".building, .tower")).to_have_count(24)
+    expect(skyline.locator(".tower-hour")).to_have_text("5 PM")
+    peak = max(h["forecast_mw"][best] for h in data["forecast"]["hours"])
+    expect(skyline.locator(".skyline-peak")).to_have_text(f"{peak:,}\u00a0MW")
+
+    # 2. It follows the forecast: here the day is moved so that it peaks at 8 AM
+    moved = json.loads(json.dumps(data))
+    hours = moved["forecast"]["hours"]
+    for hour, source in zip(hours, data["forecast"]["hours"][9:] + data["forecast"]["hours"][:9], strict=True):
+        hour["forecast_mw"] = source["forecast_mw"]
+    _open_with(page, live_server, moved)
+    expect(skyline.locator(".tower-hour")).to_have_text("8 AM")
+    roofs = skyline.locator(".building, .tower").evaluate_all("shapes => shapes.map((s) => s.getBBox().y)")
+    assert roofs.index(min(roofs)) == 8
+
+
 def test_summary_says_who_wrote_it(live_server: str, page, data: dict) -> None:
     text = "Christmas Eve should peak at 1,723 MW from 5 to 6 PM, with a high of 53°F."
     for by, label in (("ai", "Written by AI (Qwen, running on my own graphics card) and checked by code."),
@@ -256,7 +277,7 @@ def test_tabs_turn_models_on_and_off(live_server: str, page, data: dict) -> None
     charts = page.locator(".chart")
     expect(charts).to_have_count(4)  # tomorrow, the history, by month, live results
     first = charts.first
-    on, lines = first.locator(".tabs button[aria-pressed=true] > span:nth-child(2)"), first.locator(".recharts-line")
+    on, lines = first.locator(".tabs button[aria-pressed=true] > span"), first.locator(".recharts-line")
 
     # 1. Only the most accurate forecast on past data and NYISO are on at first
     past = data["past_data"]["error_pct"]
@@ -352,27 +373,46 @@ def test_notices_when_something_is_wrong(live_server: str, page, data: dict) -> 
     expect(_section(page, "Latest forecast").locator(".notice")).to_contain_text("There’s no newer forecast yet.")
 
 
-def test_dark_unless_light_is_chosen(live_server: str, page) -> None:
-    dark, light = "rgb(16, 21, 18)", "rgb(255, 255, 255)"
-    body, to_light, to_dark = page.locator("body"), page.get_by_role("button", name="Light mode"), page.get_by_role("button", name="Dark mode")
+def test_light_by_day_and_dark_by_night(live_server: str, browser) -> None:
+    dark, light = "rgb(42, 26, 38)", "rgb(255, 255, 255)"
 
-    # 1. Dark at first, even on a device that is set to light
-    page.emulate_media(color_scheme="light")
-    page.goto(live_server)
-    expect(body).to_have_css("background-color", dark)
+    def visit(time_utc: str, zone: str = "America/New_York"):
+        context = browser.new_context(timezone_id=zone)
+        page = context.new_page()
+        page.clock.set_fixed_time(time_utc)
+        page.goto(live_server)
+        return page
 
-    # 2. The button switches to light, which is remembered on the next visit
-    to_light.click()
-    expect(body).to_have_css("background-color", light)
+    # 1. Light from 7 AM until 6 PM on the visitor's own clock, wherever they are
+    for time_utc, zone, color in (
+        ("2026-12-23T11:59:00Z", "America/New_York", dark),  # 6:59 AM
+        ("2026-12-23T12:00:00Z", "America/New_York", light),  # 7 AM
+        ("2026-12-23T22:59:00Z", "America/New_York", light),  # 5:59 PM
+        ("2026-12-23T23:00:00Z", "America/New_York", dark),  # 6 PM
+        ("2026-12-23T23:00:00Z", "America/Los_Angeles", light),  # 3 PM at the same moment
+    ):
+        page = visit(time_utc, zone)
+        expect(page.locator("body")).to_have_css("background-color", color)
+        page.context.close()
+
+    # 2. The button switches modes, but only for this visit
+    for time_utc, button, chosen, usual in (
+        ("2026-12-23T15:00:00Z", "Dark mode", dark, light),  # by day
+        ("2026-12-24T02:00:00Z", "Light mode", light, dark),  # by night
+    ):
+        page = visit(time_utc)
+        page.get_by_role("button", name=button).click()
+        expect(page.locator("body")).to_have_css("background-color", chosen)
+        page.reload()
+        expect(page.locator("body")).to_have_css("background-color", usual)
+        page.context.close()
+
+    # 3. A choice saved by an earlier version of the site is ignored
+    page = visit("2026-12-23T15:00:00Z")
+    page.evaluate("localStorage.setItem('theme', 'dark')")
     page.reload()
-    expect(body).to_have_css("background-color", light)
-
-    # 3. And back
-    to_dark.click()
-    expect(body).to_have_css("background-color", dark)
-    page.reload()
-    expect(to_light).to_be_visible()
-    expect(body).to_have_css("background-color", dark)
+    expect(page.locator("body")).to_have_css("background-color", light)
+    page.context.close()
 
 
 def test_fits_a_phone(live_server: str, page) -> None:
