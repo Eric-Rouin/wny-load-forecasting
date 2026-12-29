@@ -115,8 +115,8 @@ computer runs low on memory.
 
 1. downloads new NYISO data and weather (on a fresh machine, the whole history),
 2. forecasts tomorrow with every model, plus a likely range, into `reports/live/forecasts/`,
-3. scores every live forecast whose day is over against the actual load
-   (`reports/live/scores.csv`: MAPE, MAE and bias for each model and NYISO, per day),
+3. adds the new forecast and the newest actual load to a [SQLite database](#the-live-record), and
+   scores every live forecast whose day is over (MAPE, MAE and bias for each model and NYISO, per day),
 4. writes a few sentences about tomorrow for the page (see [below](#the-daily-summary)),
 5. writes `reports/live/public/comparison.json`, the file the site reads,
 6. logs the run to `reports/live/runs.csv` and `reports/live/daily.log`.
@@ -125,6 +125,34 @@ Days missed while the machine was off are scored on the next run. It exits with 
 if any step failed. If only some models failed, `runs.csv` says `warning` and why. Only this job writes to `reports/live/`, so those scores measure the
 real live accuracy, with weather forecasts rather than the historical weather the
 backtest uses.
+
+### The live record
+
+Every live forecast is kept twice. The original is a CSV file per day in `reports/live/forecasts/`,
+saved before anything else happens. The daily job then adds it to `reports/live/live.db`, a SQLite
+database (`wnyload/live_db.py`), and takes the scores and the website's data from there. If the database
+is deleted, the next run fills a new one from the CSV files. If it can't be used, the run builds one in
+memory instead, so the site still updates, and `runs.csv` says `warning`.
+
+| Table | One row for each | What it holds |
+|---|---|---|
+| `hours` | forecast hour | Headline forecast, likely range, forecast temperature, actual load |
+| `forecasts` | hour and model | That model's forecast; NYISO's is `nyiso`, the average of the best two `average` |
+| `scores` | finished day and model | The day's errors. A view, calculated from the other two when it is read |
+
+To ask it something, in read-only mode (on the server, put `docker compose run --rm daily` in front):
+
+```bash
+python -m wnyload.live_db         # each forecast's average error so far
+python -m wnyload.live_db "SELECT model, ROUND(AVG(mape_pct), 2) AS error_pct FROM scores WHERE strftime('%w', day) IN ('0', '6') GROUP BY model ORDER BY error_pct"
+```
+
+The second one ranks the forecasts on weekends. This one shows how often the likely range held:
+
+```sql
+SELECT ROUND(100.0 * AVG(actual_mw BETWEEN low_mw AND high_mw), 1) AS held_pct
+FROM hours WHERE actual_mw IS NOT NULL AND low_mw IS NOT NULL
+```
 
 ### Running in Docker
 
@@ -150,7 +178,7 @@ Task Scheduler can't find plain `docker` when Docker Desktop is installed for on
 `web/` is a React and TypeScript page (built with Vite, charts by Recharts) that compares
 the models: tomorrow's forecasts, past live forecasts against the actual demand (up to a year), a scoreboard, and when each model
 does well (by month, hour, season and temperature). Tabs on top of each graph turn models on and off;
-it opens with the most accurate forecast and NYISO's. There is no API or database: the page loads the one JSON file the daily job
+it opens with the most accurate forecast and NYISO's. There is no API, and the page never touches the database: it loads the one JSON file the daily job
 writes, so all a visitor can reach is static files.
 
 ```bash

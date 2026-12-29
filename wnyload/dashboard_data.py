@@ -1,6 +1,6 @@
 """Write the one JSON file the website reads.
 
-The site (web/) is a static page: it has no database or API, it just loads
+The site (web/) is a static page: it has no API and never touches the database, it just loads
 reports/live/public/comparison.json. The daily job rewrites that file after each run.
 Everything in reports/live/public/ is served to visitors, so nothing else belongs there
 (error messages and logs stay in reports/live/).
@@ -10,7 +10,6 @@ from __future__ import annotations
 import json
 import os
 from collections.abc import Callable
-from datetime import date
 from pathlib import Path
 
 import pandas as pd
@@ -24,32 +23,6 @@ HISTORY_DAYS = 365  # finished days to publish hour by hour; the daily scores go
 FORECASTS = (lineup.AVERAGE, *lineup.MODELS, "nyiso")
 PUBLIC = config.REPORTS / "live" / "public"
 BACKTEST = config.REPORTS / "site_comparison.json"  # written by experiments.site_comparison
-
-
-def forecast_day_of(path: Path) -> date:
-    return date.fromisoformat(path.stem.removeprefix("forecast_"))
-
-
-def read_forecast(path: Path, load: pd.Series, nyiso_latest: pd.Series) -> pd.DataFrame:
-    """One saved live forecast: a column for each of FORECASTS, plus the actual load known so far.
-
-    A model that didn't run has an empty column. So does the average if either of its models is
-    missing, so that its scores always mean the same thing. NYISO's forecast is as it stood when
-    ours were issued; if it wasn't posted by then, the day-ahead file downloaded since fills in.
-    """
-    f = pd.read_csv(path, index_col="hour_utc")
-    f.index = pd.to_datetime(f.index, utc=True)
-    if "lightgbm_mw" not in f:
-        f["lightgbm_mw"] = f["forecast_mw"]  # at first, LightGBM was the only model
-    for m in lineup.MODELS:
-        f[m] = f.get(f"{m}_mw", float("nan"))
-    f[lineup.AVERAGE] = f[list(lineup.IN_AVERAGE)].mean(axis=1, skipna=False)
-    f["nyiso"] = f["nyiso_forecast_mw"].fillna(nyiso_latest.reindex(f.index))
-    f["actual_mw"] = load.reindex(f.index)
-    for col in ("low_mw", "high_mw"):
-        if col not in f:
-            f[col] = float("nan")
-    return f
 
 
 def _number(value, digits: int = 0):
@@ -126,17 +99,15 @@ def _backtest() -> dict | None:
     return json.loads(BACKTEST.read_text(encoding="utf-8")) if BACKTEST.exists() else None
 
 
-def build(folder: Path, load: pd.Series, nyiso_latest: pd.Series, scores: pd.DataFrame,
-          run_at: str, ok: bool, summary_of: Callable[[str], dict | None] = lambda day: None) -> dict:
-    """Everything the page shows. Missing values become null, never NaN.
+def build(days: dict[str, pd.DataFrame], scores: pd.DataFrame, run_at: str, ok: bool,
+          summary_of: Callable[[str], dict | None] = lambda day: None) -> dict:
+    """Everything the page shows, from the tables of wnyload/live_db.py. Missing values become null, never NaN.
 
     `summary_of` gives the short text about a day, and who wrote it (see wnyload/ai_summary.py).
     """
-    frames = {str(forecast_day_of(p)): read_forecast(p, load, nyiso_latest)
-              for p in sorted(folder.glob("forecast_*.csv"))}
     scored = [{"day": str(row["day"]), "error_pct": _errors(row, "mape_pct", 2)} for _, row in scores.iterrows()]
-    history = [_finished_day(s["day"], frames[s["day"]]) for s in scored[-HISTORY_DAYS:]]
-    latest = _latest(*list(frames.items())[-1]) if frames else None
+    history = [_finished_day(s["day"], days[s["day"]]) for s in scored[-HISTORY_DAYS:]]
+    latest = _latest(*list(days.items())[-1]) if days else None
     if latest:
         latest["summary"] = summary_of(latest["day"])
     return {"format": FORMAT, "run_at": run_at, "ok": ok, "forecast": latest,

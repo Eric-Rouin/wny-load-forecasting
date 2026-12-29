@@ -14,6 +14,7 @@ import sys
 import time
 import urllib.request
 from collections.abc import Iterator
+from contextlib import closing
 from pathlib import Path
 
 import pandas as pd
@@ -22,8 +23,7 @@ import pytest
 playwright_sync = pytest.importorskip("playwright.sync_api")
 sync_playwright, expect = playwright_sync.sync_playwright, playwright_sync.expect
 
-from wnyload import config, dashboard_data, lineup  # noqa: E402
-from wnyload.daily import score_forecasts  # noqa: E402
+from wnyload import config, dashboard_data, lineup, live_db  # noqa: E402
 
 WEB = Path(__file__).resolve().parent.parent / "web"
 NOW = "2026-12-23T15:00:00Z"  # what the browser thinks the time is
@@ -49,7 +49,8 @@ def _load(day: str) -> pd.Series:
 def _save_forecast(folder: Path, day: str, models: tuple[str, ...]) -> None:
     load = _load(day)
     f = pd.DataFrame({f"{m}_mw": load * (1 + MISS[m]) for m in models})
-    f["forecast_mw"] = f[[f"{m}_mw" for m in lineup.IN_AVERAGE if m in models]].mean(axis=1)
+    headline = [m for m in lineup.IN_AVERAGE if m in models] or models
+    f["forecast_mw"] = f[[f"{m}_mw" for m in headline]].mean(axis=1)
     f["low_mw"], f["high_mw"] = f["forecast_mw"] - 50, f["forecast_mw"] + 50
     f["nyiso_forecast_mw"] = load * (1 + NYISO_MISS)
     f["temperature_f"] = [30 + h for h in range(24)]
@@ -61,9 +62,8 @@ def _comparison(folder: Path) -> dict:
     for day in [*SCORED_DAYS, TOMORROW]:
         _save_forecast(folder, day, lineup.MODELS)
     load = pd.concat([_load(day) for day in [FIRST_DAY, *SCORED_DAYS]])
-    nyiso_latest = pd.Series(dtype=float)
-    scores = score_forecasts(load, nyiso_latest, folder)
-    return dashboard_data.build(folder, load, nyiso_latest, scores, run_at="2026-12-23 09:31:03 EST", ok=True)
+    with closing(live_db.update(folder, load, pd.Series(dtype=float), folder / "live.db")) as db:
+        return dashboard_data.build(live_db.read_days(db), live_db.read_scores(db), run_at="2026-12-23 09:31:03 EST", ok=True)
 
 
 def _free_port() -> int:

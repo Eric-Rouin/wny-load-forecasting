@@ -3,8 +3,9 @@
 Run it every morning shortly after config.ISSUE_HOUR (local time). Each run
   1. downloads new NYISO load and forecasts and new weather (everything, on a first run),
   2. forecasts every hour of tomorrow, with each model, into reports/live/forecasts/,
-  3. scores every live forecast whose day is complete in the actual-load data, rebuilding
-     reports/live/scores.csv, so days missed while the machine was off are scored later,
+  3. adds it and the newest actual load to the database, reports/live/live.db (wnyload/live_db.py),
+     and takes the scores of every finished day from there, also as reports/live/scores.csv. Days
+     missed while the machine was off are scored later,
   4. writes a few sentences about tomorrow (wnyload/summary.py),
   5. rewrites reports/live/public/comparison.json, the file the website reads,
   6. appends one line to reports/live/runs.csv and its full output to reports/live/daily.log,
@@ -23,15 +24,16 @@ from __future__ import annotations
 import argparse
 import csv
 import os
+import sqlite3
 import sys
 import traceback
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import closing, redirect_stderr, redirect_stdout
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import pandas as pd
 
-from . import ai_summary, config, dashboard_data, data_nyiso, lineup, summary
+from . import ai_summary, config, dashboard_data, data_nyiso, lineup, live_db, summary
 from .forecast import LIVE_FORECASTS, forecast_day, report, save
 
 LIVE = config.REPORTS / "live"
@@ -46,7 +48,7 @@ RUN_FIELDS = ["run_at", "target_day", "status", "load_through", "train_hours",
 
 def latest_nyiso_forecast(folder=LIVE_FORECASTS) -> pd.Series:
     """NYISO's day-ahead forecasts from the first live forecast on."""
-    days = [dashboard_data.forecast_day_of(p) for p in folder.glob("forecast_*.csv")]
+    days = [live_db.day_of(p) for p in folder.glob("forecast_*.csv")]
     if not days:
         return pd.Series(dtype=float)
     try:
@@ -55,28 +57,22 @@ def latest_nyiso_forecast(folder=LIVE_FORECASTS) -> pd.Series:
         return pd.Series(dtype=float)
 
 
-def score_forecasts(load: pd.Series, nyiso_latest: pd.Series, folder=LIVE_FORECASTS) -> pd.DataFrame:
-    """One row per forecast day whose every hour has an actual load value."""
-    rows = []
-    for path in sorted(folder.glob("forecast_*.csv")):
-        day = dashboard_data.forecast_day_of(path)
-        f = dashboard_data.read_forecast(path, load, nyiso_latest)
-        actual = f["actual_mw"]
-        if actual.isna().any():
-            continue  # day not over yet, or NYISO hasn't posted all of it
-        row = {"day": day, "hours": len(f), "actual_peak_mw": actual.max()}
-        for name in SCORED:
-            err = f[name] - actual
-            complete = err.notna().all()
-            row[f"{name}_mape_pct"] = (err.abs() / actual).mean() * 100 if complete else float("nan")
-            row[f"{name}_mae_mw"] = err.abs().mean() if complete else float("nan")
-            row[f"{name}_bias_mw"] = err.mean() if complete else float("nan")
-            row[f"{name}_peak_mw"] = f[name].max()
-        rows.append(row)
+def live_results(load: pd.Series, nyiso_latest: pd.Series,
+                 warnings: list[str]) -> tuple[pd.DataFrame, dict[str, pd.DataFrame]]:
+    """Every live forecast's scores and hours, from the database once it is up to date.
 
-    columns = ["day", "hours", "actual_peak_mw"] + [
-        f"{name}_{stat}" for name in SCORED for stat in ("mape_pct", "mae_mw", "bias_mw", "peak_mw")]
-    return pd.DataFrame(rows, columns=columns)
+    If its file can't be used, from one made in memory, so the site doesn't depend on that file.
+    """
+    def read(path):
+        with closing(live_db.update(LIVE_FORECASTS, load, nyiso_latest, path)) as db:
+            return live_db.read_scores(db), live_db.read_days(db)
+
+    try:
+        return read(live_db.DB)
+    except (sqlite3.Error, pd.errors.DatabaseError) as exc:
+        traceback.print_exc()
+        warnings.append(f"live.db not used, read the CSV files instead: {exc}")
+        return read(":memory:")
 
 
 def _mapes(row: pd.Series) -> str:
@@ -142,8 +138,7 @@ def run(refresh: bool = True) -> int:
     try:
         if load is None:
             load = data_nyiso.load_actuals()
-        nyiso_latest = latest_nyiso_forecast()
-        scores = score_forecasts(load, nyiso_latest)
+        scores, days = live_results(load, latest_nyiso_forecast(), warnings)
         scores.round(2).to_csv(SCORES, index=False)
         record["days_scored"] = len(scores)
         print()
@@ -160,8 +155,7 @@ def run(refresh: bool = True) -> int:
                 warnings.append(f"no summary: {exc}")
         try:
             dashboard_data.write(dashboard_data.build(
-                LIVE_FORECASTS, load, nyiso_latest, scores, run_at=record["run_at"], ok=not errors,
-                summary_of=ai_summary.for_page))
+                days, scores, run_at=record["run_at"], ok=not errors, summary_of=ai_summary.for_page))
         except Exception as exc:
             traceback.print_exc()
             errors.append(f"dashboard: {exc}")
