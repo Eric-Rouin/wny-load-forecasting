@@ -62,7 +62,10 @@ def _comparison(folder: Path) -> dict:
     for day in [*SCORED_DAYS, TOMORROW]:
         _save_forecast(folder, day, lineup.MODELS)
     load = pd.concat([_load(day) for day in [FIRST_DAY, *SCORED_DAYS]])
-    with closing(live_db.update(folder, load, pd.Series(dtype=float), folder / "live.db")) as db:
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(config, "LIVE_SINCE", FIRST_DAY)
+        db = live_db.update(folder, load, pd.Series(dtype=float), folder / "live.db")
+    with closing(db):
         return dashboard_data.build(live_db.read_days(db), live_db.read_scores(db), run_at="2026-12-23 09:31:03 EST", ok=True)
 
 
@@ -192,6 +195,7 @@ def test_forecast_numbers(live_server: str, page) -> None:
     expect(forecast.locator(".tooltip")).to_contain_text("likely range")
 
     expect(page.locator("footer")).to_contain_text("Last updated December 23 at 9:31 AM EST.")
+    expect(page.get_by_role("link", name="My portfolio")).to_have_attribute("href", "https://ericrouin.com")
 
 
 def test_summary_says_who_wrote_it(live_server: str, page, data: dict) -> None:
@@ -294,6 +298,7 @@ def test_tabs_turn_models_on_and_off(live_server: str, page, data: dict) -> None
 def test_past_data_views(live_server: str, page, data: dict) -> None:
     page.goto(live_server)
     strengths = _section(page, "When each model does well")
+    expect(strengths).to_contain_text("from a test on past data, not from live forecasts")
 
     # 1. By month, then by hour, as charts with a table
     for view, rows in (("By month", len(data["past_data"]["by_month"])), ("By hour of day", 24)):
@@ -339,11 +344,35 @@ def test_notices_when_something_is_wrong(live_server: str, page, data: dict) -> 
     _open_with(page, live_server, first)
     expect(_section(page, "Scoreboard").get_by_text("Not yet", exact=True)).to_have_count(len(NAMES))
     expect(_section(page, "Past forecasts and actual demand")).to_contain_text("Nothing to show yet.")
+    expect(_section(page, "Past forecasts and actual demand")).to_contain_text("The live record starts on December 30, 2026.")
 
     # 4. Days without a new forecast
     page.clock.set_fixed_time("2026-12-27T15:00:00Z")
     _open_with(page, live_server, data)
     expect(_section(page, "Latest forecast").locator(".notice")).to_contain_text("There’s no newer forecast yet.")
+
+
+def test_dark_unless_light_is_chosen(live_server: str, page) -> None:
+    dark, light = "rgb(16, 21, 18)", "rgb(255, 255, 255)"
+    body, to_light, to_dark = page.locator("body"), page.get_by_role("button", name="Light mode"), page.get_by_role("button", name="Dark mode")
+
+    # 1. Dark at first, even on a device that is set to light
+    page.emulate_media(color_scheme="light")
+    page.goto(live_server)
+    expect(body).to_have_css("background-color", dark)
+
+    # 2. The button switches to light, which is remembered on the next visit
+    to_light.click()
+    expect(body).to_have_css("background-color", light)
+    page.reload()
+    expect(body).to_have_css("background-color", light)
+
+    # 3. And back
+    to_dark.click()
+    expect(body).to_have_css("background-color", dark)
+    page.reload()
+    expect(to_light).to_be_visible()
+    expect(body).to_have_css("background-color", dark)
 
 
 def test_fits_a_phone(live_server: str, page) -> None:

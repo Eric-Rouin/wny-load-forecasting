@@ -11,6 +11,7 @@ reports/live/live.db is a SQLite file with every live forecast, hour by hour:
 The daily job saves each forecast as a CSV file first and then adds it here, and takes the scores
 and the website's data from here. The CSV files stay the original copy: a new or deleted database
 fills itself from them, and if the file can't be used, the job builds one in memory for that day.
+The database starts at config.LIVE_SINCE; files for earlier days are left where they are.
 """
 from __future__ import annotations
 
@@ -73,6 +74,11 @@ def day_of(path: Path) -> date:
     return date.fromisoformat(path.stem.removeprefix("forecast_"))
 
 
+def live_files(folder: Path) -> list[Path]:
+    """The forecast files that belong to the live record, oldest first."""
+    return [p for p in sorted(folder.glob("forecast_*.csv")) if str(day_of(p)) >= config.LIVE_SINCE]
+
+
 def _keys(index: pd.DatetimeIndex) -> list[str]:
     return list(index.tz_convert("UTC").strftime("%Y-%m-%d %H:%M:%S"))
 
@@ -103,7 +109,7 @@ def _add_file(db: sqlite3.Connection, day: str, path: Path) -> None:
 
 
 def update(folder: Path, load: pd.Series, nyiso_latest: pd.Series, path: Path | str = DB) -> sqlite3.Connection:
-    """Open the database, with every forecast file in `folder` and the actual load known so far.
+    """Open the database, with every live forecast in `folder` and the actual load known so far.
 
     NYISO's forecast is as it stood when ours were issued; if it wasn't posted by then, the
     day-ahead file downloaded since fills in. All changes are made, or none.
@@ -113,8 +119,9 @@ def update(folder: Path, load: pd.Series, nyiso_latest: pd.Series, path: Path | 
         db.execute("PRAGMA foreign_keys = ON")
         db.executescript(SCHEMA)
         with db:
+            db.execute("DELETE FROM hours WHERE day < ?", (config.LIVE_SINCE,))  # still in the files
             known = {day for day, in db.execute("SELECT DISTINCT day FROM hours")}
-            files = sorted(folder.glob("forecast_*.csv"))
+            files = live_files(folder)
             for file in files:
                 day = str(day_of(file))
                 if day not in known or file == files[-1]:  # the newest may have been made again

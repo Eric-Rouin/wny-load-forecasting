@@ -41,6 +41,10 @@ START_DATE = "2018-01-01"
 #   Probably a wrong meter between the two. Real extremes, such as heat waves, are never left out.
 EXCLUDED_LOAD = [("2026-12-08 20:00", "2026-12-10 00:00")]
 
+# First day of the live record, in Buffalo. Forecasts for earlier days came from models that had
+# learned from the hours above. Their files are kept, but nothing is scored or shown from them.
+LIVE_SINCE = "2026-12-30"
+
 # Forecast setup: the forecast for every hour of day D is issued at
 # ISSUE_HOUR (local time) on day D-1. Features may only use load observed
 # at or before that moment. This is what keeps the backtest honest.

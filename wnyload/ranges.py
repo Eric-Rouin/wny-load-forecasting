@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from . import config, lineup
+from . import config, lineup, live_db
 from .data_nyiso import excluded
 
 DAYS = 60
@@ -32,7 +32,7 @@ def past_errors(load: pd.Series, folder: Path) -> pd.Series:
         replayed = pd.read_csv(config.REPLAYED_ERRORS, index_col="hour_utc")["error_mw"]
         replayed.index = pd.to_datetime(replayed.index, utc=True)
         parts.append(replayed[~excluded(replayed.index)])
-    for path in sorted(folder.glob("forecast_*.csv")):
+    for path in live_db.live_files(folder):
         f = pd.read_csv(path, index_col="hour_utc")
         made_from = [f"{m}_mw" for m in lineup.IN_AVERAGE]
         if not set(made_from) <= set(f) or f[made_from].isna().any(axis=None):

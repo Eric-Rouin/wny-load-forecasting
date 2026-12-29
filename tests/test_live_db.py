@@ -9,9 +9,14 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from wnyload import config, daily, lineup, live_db
+from wnyload import config, daily, dashboard_data, lineup, live_db, ranges
 
 NONE = pd.Series(dtype=float, index=pd.DatetimeIndex([], tz="UTC"))
+
+
+@pytest.fixture(autouse=True)
+def _long_record(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(config, "LIVE_SINCE", "2026-01-01")  # before all the days made up here
 
 
 def _hours(day: str) -> pd.DatetimeIndex:
@@ -67,6 +72,30 @@ def test_later_runs_add_days_and_actual_load(tmp_path: Path) -> None:
                           "WHERE day = '2026-12-27' AND model = 'lightgbm'").fetchall() == [(950,)]
         assert db.execute("SELECT COUNT(*) FROM hours").fetchone() == (48,)
         assert len(live_db.read_scores(db)) == 2
+
+
+def test_the_record_can_start_afresh(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    days, load = ["2026-12-26", "2026-12-27", "2026-12-28"], _load("2026-12-26", "2026-12-27", "2026-12-28")
+    for day in days[:2]:
+        _save(tmp_path, day)
+    with _open(tmp_path, load) as db:
+        assert list(live_db.read_scores(db)["day"]) == days[:2]
+
+    # Before the first counted day has a forecast, the record is empty and the page can still be written
+    monkeypatch.setattr(config, "LIVE_SINCE", days[2])
+    with _open(tmp_path, load) as db:
+        page = dashboard_data.build(live_db.read_days(db), live_db.read_scores(db), run_at="", ok=True)
+    assert (page["forecast"], page["history"], page["scores"]) == (None, [], [])
+    assert page["live"] == {"all_models": None, "before": None}
+
+    # Then it starts, in the database and for the likely range, and the older files are left alone
+    _save(tmp_path, days[2])
+    with _open(tmp_path, load) as db:
+        assert list(live_db.read_days(db)) == list(live_db.read_scores(db)["day"]) == days[2:]
+        assert db.execute("SELECT COUNT(DISTINCT hour_utc) FROM forecasts").fetchone() == (24,)
+    monkeypatch.setattr(config, "REPLAYED_ERRORS", tmp_path / "none.csv")
+    assert len(ranges.past_errors(load, tmp_path)) == 24
+    assert len(list(tmp_path.glob("forecast_*.csv"))) == 3
 
 
 def test_missing_models(tmp_path: Path) -> None:

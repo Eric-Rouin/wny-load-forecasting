@@ -134,6 +134,10 @@ database (`wnyload/live_db.py`), and takes the scores and the website's data fro
 is deleted, the next run fills a new one from the CSV files. If it can't be used, the run builds one in
 memory instead, so the site still updates, and `runs.csv` says `warning`.
 
+The record starts on December 30, 2026 (`LIVE_SINCE` in `wnyload/config.py`). Forecasts for a few earlier days
+came from models that had learned from 28 hours of load that NYISO seems to have counted in the wrong zone
+(`EXCLUDED_LOAD` there). Their files are kept, but they aren't scored or shown.
+
 | Table | One row for each | What it holds |
 |---|---|---|
 | `hours` | forecast hour | Headline forecast, likely range, forecast temperature, actual load |

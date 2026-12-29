@@ -5,6 +5,7 @@ import { addDays, clock, longDay, mw, pct, relativeDay, runTime, shortDay, short
 import { color, FORECASTS, IDS, isDashed, type Id } from "./models";
 
 const GITHUB = "https://github.com/Eric-Rouin/wny-load-forecasting";
+const PORTFOLIO = "https://ericrouin.com";
 const CHART_DAYS = 60; // most recent scored days to plot
 const MODELS = IDS.filter((id) => id !== "average" && id !== "nyiso");
 const OURS = IDS.filter((id) => id !== "nyiso");
@@ -20,7 +21,13 @@ export function App() {
   return (
     <main>
       <header>
-        <h1>Western New York electricity forecast</h1>
+        <div className="top">
+          <h1>Western New York electricity forecast</h1>
+          <div className="top-links">
+            <a href={PORTFOLIO}>My portfolio</a>
+            <ThemeButton />
+          </div>
+        </div>
         <p>
           Seven models each predict how much electricity the Buffalo region will use tomorrow, hour by hour. {data && <Finding data={data} />}
         </p>
@@ -35,6 +42,22 @@ export function App() {
       </footer>
     </main>
   );
+}
+
+/** Switches between dark, the default, and light. public/theme.js applies the choice on the next visit. */
+function ThemeButton() {
+  const [light, setLight] = useState(document.documentElement.dataset.theme === "light");
+  const toggle = () => {
+    const theme = light ? "dark" : "light";
+    document.documentElement.dataset.theme = theme;
+    setLight(!light);
+    try {
+      localStorage.setItem("theme", theme);
+    } catch {
+      // Storage can be blocked. The choice then lasts until the page is closed.
+    }
+  };
+  return <button className="plain" onClick={toggle}>{light ? "Dark mode" : "Light mode"}</button>;
 }
 
 /** The main result, in a sentence. */
@@ -215,6 +238,16 @@ function averages(scores: Score[]): ByForecast {
 
 const SPANS = [1, 7, 30];
 
+/** Why the record is younger than the site. The date is LIVE_SINCE in wnyload/config.py. */
+function RecordStart() {
+  return (
+    <p className="small after-chart">
+      The live record starts on December 30, 2026. A few earlier days aren’t counted, because the models had learned
+      from 28 hours of load data that looked wrong. They have since been trained again without those hours.
+    </p>
+  );
+}
+
 /** The live forecasts of finished days against what was really used, for a day, a week or a month at a time. */
 function History({ data, selection }: { data: Comparison; selection: Selection }) {
   const { history, scores } = data;
@@ -230,6 +263,7 @@ function History({ data, selection }: { data: Comparison; selection: Selection }
           Nothing to show yet. A day can be scored once it’s over and NYISO has published the actual numbers,
           so the first result appears about two days after the first forecast.
         </p>
+        <RecordStart />
       </section>
     );
   }
@@ -274,13 +308,14 @@ function History({ data, selection }: { data: Comparison; selection: Selection }
           {capitalized(listOf(absent.map(withArticle)))} made no live forecast for {start === end ? "this day" : "these days"}.
         </p>
       )}
+      <RecordStart />
     </section>
   );
 }
 
 const VIEWS = { month: "By month", hour: "By hour of day", season: "By season", temperature: "By temperature" } as const;
 
-const TWO_YEARS = "The number is its average error over the two years.";
+const TWO_YEARS = "The number is its average error over the two-year test.";
 
 function Strengths({ data, selection }: { data: Comparison; selection: Selection }) {
   const [view, setView] = useState<keyof typeof VIEWS>("month");
@@ -289,7 +324,11 @@ function Strengths({ data, selection }: { data: Comparison; selection: Selection
   return (
     <section>
       <h2>When each model does well</h2>
-      <p>Average error on past data, split four ways. No single forecast wins every time.</p>
+      <p>
+        <strong>The models’ results here are from a test on past data, not from live forecasts.</strong> Each model forecast days that
+        were already over, using only what was known the day before. NYISO’s are the forecasts it published at the time.
+      </p>
+      <p>The average error is split four ways. No single forecast wins every time.</p>
       <div className="views" role="group" aria-label="Split by">
         {(Object.keys(VIEWS) as (keyof typeof VIEWS)[]).map((v) => (
           <button key={v} aria-pressed={view === v} onClick={() => setView(v)}>{VIEWS[v]}</button>
@@ -345,7 +384,7 @@ function LiveRecord({ data, selection }: { data: Comparison; selection: Selectio
   return (
     <section>
       <h2>Live results, day by day</h2>
-      <p>The average error of each forecast on every finished day since the site went live{data.scores.length > CHART_DAYS && `, for the last ${CHART_DAYS} days`}.</p>
+      <p>The average error of each forecast on every finished day of the live record{data.scores.length > CHART_DAYS && `, for the last ${CHART_DAYS} days`}.</p>
       <ErrorChart selection={selection} values={averages(recent)} meaning="The number is its average error on the days it ran." points={recent.map((s) => ({ label: shortDay(s.day), error_pct: s.error_pct }))}
         caption="Average error for each finished day" firstColumn="Day" />
     </section>

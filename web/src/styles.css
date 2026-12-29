@@ -1,17 +1,44 @@
 /* The graphs are drawn on the green-ruled paper that power stations' chart recorders used. */
+/* Dark is the default. public/theme.js and the button in App.tsx set data-theme for light mode. */
 :root {
-  color-scheme: light dark;
+  color-scheme: dark;
+  --page: #101512;
+  --paper: #17201b;
+  --rule: #32463a;
+  --rule-minor: #1f2b24;
+  --ink: #e9efea;
+  --ink-2: #9fada4;
+  --line: #2b362f; /* dividers */
+  --off: #48544c;
+  --notice: #3a3013;
+  --link: #86cfa3;
+  /* One color per forecast. This order keeps neighbors apart for color-blind readers too. */
+  --average: #338ced;
+  --average-range: rgb(51 140 237 / 0.2);
+  --chronos: #e76624;
+  --transformer: #00a888;
+  --lightgbm: #d28e05;
+  --xgboost: #e24d8b;
+  --neural: #0aac23;
+  --forest: #9887ef;
+  --linear: #eb6263;
+  --nyiso: #98a29c; /* the benchmark: gray and dashed */
+  /* DIN-style lettering, as on engineering drawings, from the fonts each system already has */
+  --din: Bahnschrift, "DIN Alternate", "Roboto Condensed", "Franklin Gothic Medium", "Arial Narrow", sans-serif;
+  font: 16px/1.5 "Segoe UI", system-ui, Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+:root[data-theme="light"] {
+  color-scheme: light;
   --page: #ffffff;
   --paper: #f3f8f2;
   --rule: #b9d3bd;
   --rule-minor: #dfebdf;
   --ink: #17211b;
   --ink-2: #56635b;
-  --line: #d5ddd6; /* dividers */
+  --line: #d5ddd6;
   --off: #c3ccc5;
   --notice: #fdf0cd;
   --link: #1c6640;
-  /* One color per forecast. This order keeps neighbors apart for color-blind readers too. */
   --average: #257de0;
   --average-range: rgb(37 125 224 / 0.15);
   --chronos: #f47230;
@@ -21,34 +48,7 @@
   --neural: #008a17;
   --forest: #6a4ce2;
   --linear: #ec4647;
-  --nyiso: #6f7772; /* the benchmark: gray and dashed */
-  /* DIN-style lettering, as on engineering drawings, from the fonts each system already has */
-  --din: Bahnschrift, "DIN Alternate", "Roboto Condensed", "Franklin Gothic Medium", "Arial Narrow", sans-serif;
-  font: 16px/1.5 "Segoe UI", system-ui, Roboto, "Helvetica Neue", Arial, sans-serif;
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --page: #101512;
-    --paper: #17201b;
-    --rule: #32463a;
-    --rule-minor: #1f2b24;
-    --ink: #e9efea;
-    --ink-2: #9fada4;
-    --line: #2b362f;
-    --off: #48544c;
-    --notice: #3a3013;
-    --link: #86cfa3;
-    --average: #338ced;
-    --average-range: rgb(51 140 237 / 0.2);
-    --chronos: #e76624;
-    --transformer: #00a888;
-    --lightgbm: #d28e05;
-    --xgboost: #e24d8b;
-    --neural: #0aac23;
-    --forest: #9887ef;
-    --linear: #eb6263;
-    --nyiso: #98a29c;
-  }
+  --nyiso: #6f7772;
 }
 
 * { box-sizing: border-box; }
@@ -64,9 +64,12 @@ h2 { margin: 0 0 6px; font-size: 1.5rem; font-weight: 600; line-height: 1.25; }
 .title { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 12px; margin-bottom: 6px; }
 .title > * { margin: 0; }
 .title p { font-size: 1.1rem; color: var(--ink-2); }
+.top { display: flex; justify-content: space-between; align-items: baseline; gap: 24px; }
+.top-links { display: flex; flex: none; gap: 6px 20px; font-size: 0.875rem; }
+.top-links a { text-underline-offset: 3px; }
 section { margin-top: 52px; }
 header + section { margin-top: 30px; }
-.summary strong { font-weight: 600; }
+:is(.summary, section > p) strong { font-weight: 600; }
 .small, footer { font-size: 0.875rem; color: var(--ink-2); }
 .after-chart { margin-top: 10px; }
 .empty { color: var(--ink-2); }
@@ -156,6 +159,8 @@ dd { margin: 2px 0 0; }
 @media (max-width: 620px) {
   main { padding: 22px 16px 32px; }
   h1 { font-size: 1.75rem; }
+  .top { gap: 16px; }
+  .top-links { flex-direction: column; align-items: end; }
   section { margin-top: 42px; }
   .tabs-head { display: block; }
   .tabs button { padding: 0 7px 6px; font-size: 0.92rem; }
