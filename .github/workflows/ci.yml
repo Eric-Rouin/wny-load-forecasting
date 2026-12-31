@@ -40,3 +40,26 @@ jobs:
 
       - name: Run Playwright E2E tests
         run: pytest -v
+
+  # The page and the public MCP server in their real containers, as on the home server
+  containers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Build the images
+        run: docker compose build web mcp
+
+      - name: Test the containers
+        env:
+          WNYLOAD_TEST_CONTAINERS: "yes"
+        run: |
+          pip install "pytest>=9"
+          pytest -v tests/test_containers.py

@@ -1,5 +1,7 @@
 """python -m wnyload.check_site [url]  -- is the live site up and current, with a fresh forecast from every model?
 
+It also asks the public MCP server (wnyload/mcp_server.py) for that forecast.
+
 GitHub runs this every day (.github/workflows/check-site.yml), an hour or so after the daily job.
 It looks from the outside, as a visitor would, so it also notices when the home server is off or
 its internet connection is down, which the server couldn't report itself. And it notices when the
@@ -54,8 +56,26 @@ def page_problems(page: str, data: dict) -> list[str]:
             "On the server, run: docker compose up -d --build web"]
 
 
-def _get(url: str) -> bytes:
-    request = urllib.request.Request(url, headers={"User-Agent": "wny-load-site-check"})
+def mcp_problems(site: str) -> list[str]:
+    """The MCP server at /mcp has to answer with a forecast, as it would for an AI assistant."""
+    question = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "get_forecast", "arguments": {}}}
+    try:
+        answer = json.loads(_get(site + "/mcp", question))["result"]
+        if not answer.get("isError") and answer["structuredContent"]["hours"]:
+            return []
+        reason = answer["content"][0]["text"]
+    except (OSError, ValueError, KeyError, TypeError, IndexError) as exc:
+        reason = f"{type(exc).__name__}: {exc}"
+    return [f"The page is fine, but the MCP server at {site}/mcp doesn't answer ({reason}). "
+            "On the server, run: docker compose up -d mcp"]
+
+
+def _get(url: str, question: dict | None = None) -> bytes:
+    """Load an address, or send it a question as JSON."""
+    headers = {"User-Agent": "wny-load-site-check"}
+    if question:
+        headers |= {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
+    request = urllib.request.Request(url, json.dumps(question).encode() if question else None, headers)
     with urllib.request.urlopen(request, timeout=30) as response:
         return response.read()
 
@@ -70,9 +90,10 @@ def check(site: str) -> list[str]:
             return [f"The site's {name} can't be loaded ({exc}). The server, Docker or the tunnel may be down."]
     try:
         page, data = loaded[0], json.loads(loaded[1])
-        return page_problems(page, data) + problems(data, datetime.now(ZoneInfo(config.LOCAL_TZ)))
+        found = page_problems(page, data) + problems(data, datetime.now(ZoneInfo(config.LOCAL_TZ)))
     except (ValueError, KeyError, TypeError, AttributeError) as exc:
         return [f"The site's data file isn't in the expected form ({type(exc).__name__}: {exc})."]
+    return found or mcp_problems(site)
 
 
 def main() -> None:
@@ -80,7 +101,7 @@ def main() -> None:
     for attempt in range(1, TRIES + 1):
         found = check(site)
         if not found:
-            print(f"{site} is up, with a fresh forecast from every model.")
+            print(f"{site} is up, with a fresh forecast from every model, and the MCP server answers.")
             return
         print(f"Try {attempt} of {TRIES}: {' '.join(found)}", flush=True)
         if attempt < TRIES:

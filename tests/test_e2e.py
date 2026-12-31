@@ -23,7 +23,7 @@ import pytest
 playwright_sync = pytest.importorskip("playwright.sync_api")
 sync_playwright, expect = playwright_sync.sync_playwright, playwright_sync.expect
 
-from wnyload import config, dashboard_data, lineup, live_db  # noqa: E402
+from wnyload import check_site, config, dashboard_data, lineup, live_db  # noqa: E402
 
 WEB = Path(__file__).resolve().parent.parent / "web"
 NOW = "2026-12-23T15:00:00Z"  # what the browser thinks the time is
@@ -424,6 +424,17 @@ def test_light_by_day_and_dark_by_night(live_server: str, browser) -> None:
     page.reload()
     expect(page.locator("body")).to_have_css("background-color", light)
     page.context.close()
+
+
+def test_copies_the_mcp_address(live_server: str, page) -> None:
+    page.context.grant_permissions(["clipboard-read", "clipboard-write"])
+    page.goto(live_server)
+    section = _section(page, "Ask an AI assistant about this forecast")
+    address = section.locator("code").inner_text()
+    assert address == check_site.SITE + "/mcp"
+    section.get_by_role("button", name="Copy").click()
+    expect(section.get_by_role("button", name="Copied")).to_be_visible()
+    assert page.evaluate("navigator.clipboard.readText()") == address
 
 
 def test_fits_a_phone(live_server: str, page) -> None:

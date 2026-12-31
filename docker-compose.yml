@@ -1,8 +1,9 @@
 # Run the daily job once:   docker compose run --rm daily
 # Ask for an AI summary:    docker compose run --rm daily python -m wnyload.ai_summary
 # Start the dashboard:      docker compose up -d web      (then open http://localhost:8080)
+# Start the MCP server:     docker compose up -d mcp      (answers through web, at http://localhost:8080/mcp)
 # Publish the dashboard:    docker compose up -d tunnel   (needs secrets/tunnel_token.txt)
-# Rebuild after git pull:   docker compose build daily web
+# Rebuild after git pull:   docker compose build daily web mcp
 services:
   daily:
     build: .
@@ -23,6 +24,28 @@ services:
       - "127.0.0.1:8080:80"  # this machine only
     volumes:
       - ./reports/live/public:/usr/share/nginx/html/data:ro
+    networks: [default, mcp]
+
+  # The public MCP server. Strangers' requests end up here, so it gets as little as possible: no way
+  # out to the internet or the home network, no passwords, nothing it can write to, and a cap on
+  # processor time and RAM. Only web can reach it, and web/nginx.conf limits how often.
+  mcp:
+    build:
+      context: .
+      dockerfile: mcp.Dockerfile
+    image: wnyload-mcp
+    restart: unless-stopped
+    networks: [mcp]
+    volumes:
+      - ./reports/live/public:/live:ro
+    environment:
+      WNYLOAD_LIVE_DATA: /live/comparison.json
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    cpus: 1
+    mem_limit: 512m
+    pids_limit: 100
 
   # Cloudflare Tunnel: connects outward to Cloudflare, so no router ports are opened. Which
   # public address leads to http://web:80 is set in the Cloudflare dashboard.
@@ -35,6 +58,10 @@ services:
       - web
     secrets:
       - tunnel_token
+
+networks:
+  mcp:
+    internal: true  # no route to anywhere else
 
 secrets:
   tunnel_token:

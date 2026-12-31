@@ -7,6 +7,7 @@ import { Skyline } from "./Skyline";
 
 const GITHUB = "https://github.com/Eric-Rouin/wny-load-forecasting";
 const PORTFOLIO = "https://ericrouin.com";
+const MCP = "https://wny-load.ericrouin.com/mcp"; // wnyload/mcp_server.py
 const CHART_DAYS = 60; // most recent scored days to plot
 const MODELS = IDS.filter((id) => id !== "average" && id !== "nyiso");
 const OURS = IDS.filter((id) => id !== "nyiso");
@@ -37,6 +38,7 @@ export function App() {
       {failed && <p className="notice" role="alert">The forecasts couldn’t be loaded. Please try again in a few minutes.</p>}
       {data && <Results data={data} />}
       <Models />
+      <Assistants />
       <About />
       <footer>
         {data && <p>Last updated {runTime(data.run_at)}.</p>}
@@ -405,6 +407,29 @@ function Models() {
           </div>
         ))}
       </dl>
+    </section>
+  );
+}
+
+/** The address of the public MCP server. It's for AI assistants: opened in a browser it only shows an error, so it's no link. */
+function Assistants() {
+  const [button, setButton] = useState("Copy");
+  const copy = () => {
+    navigator.clipboard.writeText(MCP).then(() => setButton("Copied"), () => setButton("Couldn’t copy"));
+    setTimeout(() => setButton("Copy"), 2000);
+  };
+  return (
+    <section>
+      <h2>Ask an AI assistant about this forecast</h2>
+      <p>
+        Claude, or any other assistant that supports MCP, can look up these forecasts and scores for you. Add this
+        address to it as a custom connector. This site asks for no account or key.
+      </p>
+      <p className="address">
+        <code>{MCP}</code>
+        <button className="plain" onClick={copy} aria-live="polite">{button}</button>
+      </p>
+      <p>Then try “Which model does best on hot days?” or “What were the five worst days, and what was the weather like?”</p>
     </section>
   );
 }

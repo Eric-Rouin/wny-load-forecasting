@@ -68,8 +68,19 @@ def test_the_page_in_this_repository_matches_the_daily_job() -> None:
 
 
 class _Quiet(SimpleHTTPRequestHandler):
+    mcp_answer: dict | None = {"result": {"isError": False, "structuredContent": {"hours": [{"hour": 0}]}}}
+
     def log_message(self, *args) -> None:
         pass
+
+    def do_POST(self) -> None:
+        self.rfile.read(int(self.headers["Content-Length"]))
+        if self.path != "/mcp" or self.mcp_answer is None:
+            self.send_error(502)
+            return
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(json.dumps(self.mcp_answer).encode())
 
 
 @pytest.fixture
@@ -115,6 +126,21 @@ def test_fails_and_says_why(site, monkeypatch, capsys, tmp_path, content, expect
     assert stopped.value.code == 1
     assert "::error title=Live site::" in capsys.readouterr().out
     assert expected in (tmp_path / "summary.md").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("answer, expected", [
+    (None, "HTTP Error 502"),
+    ({"result": {"isError": True, "content": [{"type": "text", "text": "no live results"}]}}, "no live results"),
+    ({"error": {"code": -32600}}, "KeyError"),
+], ids=["it is down", "it has no forecast", "it refuses"])
+def test_notices_when_only_the_mcp_server_fails(site, monkeypatch, capsys, answer, expected) -> None:
+    url, file = site
+    file.write_text(json.dumps(_changed(day="2099-01-01")))
+    monkeypatch.setattr(_Quiet, "mcp_answer", answer)
+    with pytest.raises(SystemExit):
+        _run(monkeypatch, url)
+    told = capsys.readouterr().out
+    assert "The page is fine, but the MCP server" in told and expected in told
 
 
 def test_fails_when_the_server_is_off(site, monkeypatch, capsys) -> None:

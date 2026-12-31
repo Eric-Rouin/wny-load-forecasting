@@ -1,0 +1,5 @@
+# Used instead of .dockerignore when mcp.Dockerfile is built: leave out everything but these.
+*
+!requirements-lock-mcp.txt
+!wnyload/*.py
+!reports/test_forecasts.csv

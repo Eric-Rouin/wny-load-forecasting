@@ -1,5 +1,6 @@
-# For the website's tests (tests/test_e2e.py), which also need Node and `npm ci` in web/, and once:
+# For all the tests. The website's (tests/test_e2e.py) also need Node and `npm ci` in web/, and once:
 #   playwright install chromium
 -r requirements.txt
+-r requirements-mcp.txt
 pytest>=9
 playwright>=1.60

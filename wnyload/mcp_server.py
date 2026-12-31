@@ -1,8 +1,10 @@
 """python -m wnyload.mcp_server  -- lets an AI assistant look up the forecasts and model scores.
 
 An MCP server (Model Context Protocol, https://modelcontextprotocol.io): an assistant such as Claude
-starts this program and calls the functions marked @server.tool below. They only read. The numbers
-come from two places, which are never averaged together:
+calls the functions marked @server.tool below. They only read. On your own computer the assistant
+starts this program itself; with --web it waits for requests over the network instead, which is how
+the public one at https://wny-load.ericrouin.com/mcp runs (see mcp.Dockerfile). The numbers come
+from two places, which are never averaged together:
 
   past data  reports/test_forecasts.csv, every hour of the two-year test. In the repository;
              written by experiments/site_comparison.py.
@@ -15,6 +17,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 import time
 from datetime import date
 from functools import lru_cache
@@ -25,6 +28,7 @@ import pandas as pd
 import requests
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
+from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ToolAnnotations
 from pydantic import Field
 
@@ -336,5 +340,19 @@ def get_worst_days(
     return {"source": source, "forecast": forecast, "misses_are": "forecast minus actual", "days": days}
 
 
+def serve_web(port: int = 8000) -> None:
+    """Answer over HTTP at /mcp. Anyone may ask: there is no sign-in, because everything here is public.
+
+    Each request stands alone, so visitors leave nothing behind in memory. How often they may ask is
+    limited in front of this, in web/nginx.conf. Requests from other websites' pages are refused.
+    """
+    server.run("streamable-http", host="0.0.0.0", port=port, stateless_http=True, json_response=True,
+               max_request_body_size=64 * 1024,
+               transport_security=TransportSecuritySettings(allowed_hosts=["mcp:*", "localhost:*", "127.0.0.1:*"]))
+
+
 if __name__ == "__main__":
-    server.run()  # over standard input and output, so nothing here may print
+    if sys.argv[1:2] == ["--web"]:
+        serve_web(*map(int, sys.argv[2:3]))
+    else:
+        server.run()  # over standard input and output, so nothing here may print

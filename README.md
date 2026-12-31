@@ -240,15 +240,15 @@ phone. GitHub Actions runs the tests on every push (`.github/workflows/ci.yml`).
 pip install -r requirements-test.txt
 playwright install chromium
 npm ci --prefix web
-pytest                            # about 10 seconds
+pytest                            # about half a minute
 ```
 
 ### Knowing when it breaks
 
 Every morning at 10:23, GitHub Actions visits the public site (`.github/workflows/check-site.yml`) and
 runs `python -m wnyload.check_site`, which fails if the site doesn't load, the page is older than its
-data, tomorrow's forecast isn't there, the daily job reported an error or a model is missing. GitHub
-then emails me. It runs on GitHub
+data, tomorrow's forecast isn't there, the daily job reported an error, a model is missing or the public
+MCP server doesn't answer. GitHub then emails me. It runs on GitHub
 because a home server that is off, or offline, can't report that itself. The same command works on any
 computer.
 
@@ -268,6 +268,26 @@ days?" or "What went wrong on Good Friday 2026?".
 The tools only read. Past-data answers come from `reports/test_forecasts.csv`, every hour of the
 two-year test, and live ones from the file the website loads, so it works on any computer. The two are
 always labeled and never averaged together.
+
+**The public one** is at `https://wny-load.ericrouin.com/mcp`. It needs no account, key or download:
+
+- **Claude (web, desktop or phone):** add a custom connector with that address in the settings.
+- **Claude Code:** `claude mcp add --transport http wny-load https://wny-load.ericrouin.com/mcp`
+- **Other assistants:** add it as a remote (streamable HTTP) MCP server without sign-in.
+
+It runs on the home server next to the page: `docker compose up -d --build web mcp`. There is no AI in it,
+so questions cost the server only a moment of processor time. Since anyone can send it anything:
+
+- It can only be asked the four questions above, and each input is checked against a fixed list or a type.
+- Its container holds public results and nothing else, can't write anything, has no administrator
+  rights, and is on a network of its own without a route to the internet or the home network.
+- `web/nginx.conf` limits how often each visitor and everyone together may ask, and Docker caps its
+  processor time and RAM, so a flood can't slow down the page or the daily job.
+
+`tests/test_mcp_server.py` checks what it answers and refuses, and `tests/test_containers.py` tries on
+GitHub to flood the real containers and to break out of them.
+
+**Your own copy** runs on your computer, started by the assistant:
 
 ```bash
 python -m venv .venv
@@ -623,5 +643,6 @@ and `reports/model_tuning.csv`. The other experiments' are in
 4. ~~Compare kinds of model, help them follow changes in demand, and try a transformer~~ (done;
    see Results)
 5. ~~Dashboard~~ (done: `web/`, published from the home server through Cloudflare Tunnel)
-6. ~~Let an AI assistant look up forecasts and scores~~ (done: `wnyload/mcp_server.py`)
+6. ~~Let an AI assistant look up forecasts and scores~~ (done: `wnyload/mcp_server.py`, open to anyone at
+   [/mcp](#asking-an-ai-assistant))
 7. ~~A daily summary, written by AI when my PC is on~~ (done: `wnyload/ai_summary.py`)
