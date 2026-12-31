@@ -98,7 +98,8 @@ def print_score_summary(scores: pd.DataFrame) -> None:
 def write_summary(day: date, out: pd.DataFrame, load: pd.Series, scores: pd.DataFrame) -> None:
     last = None
     if len(scores) and scores.iloc[-1][["average_mape_pct", "nyiso_mape_pct"]].notna().all():
-        last = tuple(scores.iloc[-1][["day", "average_mape_pct", "nyiso_mape_pct"]])
+        day_scored, ours, nyiso = scores.iloc[-1][["day", "average_mape_pct", "nyiso_mape_pct"]]
+        last = (date.fromisoformat(day_scored), ours, nyiso)  # the database keeps days as text
     ai_summary.start(summary.facts(day, out["forecast_mw"], out["temperature_f"], out["nyiso_forecast_mw"], load,
                                    out.attrs["high_last_week_f"], last))
 

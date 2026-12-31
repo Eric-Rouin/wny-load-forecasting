@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sqlite3
 from contextlib import closing
+from datetime import date
 from pathlib import Path
 
 import pandas as pd
@@ -167,3 +168,17 @@ def test_questions_can_only_read(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
         live_db.main()
     with _open(tmp_path) as db:
         assert db.execute("SELECT COUNT(*) FROM hours").fetchone() == (24,)
+
+
+def test_summary_of_tomorrow_can_use_the_scores(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _save(tmp_path, "2026-12-26")
+    _save(tmp_path, "2026-12-28")
+    load = _load("2026-12-26")
+    with _open(tmp_path, load) as db:
+        scores = live_db.read_scores(db)
+    out = pd.read_csv(tmp_path / "forecast_2026-12-28.csv", index_col="hour_utc", parse_dates=True)
+    out.attrs["high_last_week_f"] = 30.0
+    saved = []
+    monkeypatch.setattr(daily.ai_summary, "start", saved.append)
+    daily.write_summary(date(2026, 12, 28), out, load, scores)
+    assert "On Saturday, the last finished day, our forecast was off by 1.0% on average and NYISO's by 10.0%" in saved[0]["notes"]
