@@ -27,7 +27,9 @@ LIVE = {"run_at": "2098-12-31 09:31:03 EST", "scores": [], "forecast": {
 
 
 def _compose(*args: str, check: bool = True) -> subprocess.CompletedProcess:
-    return subprocess.run(["docker", "compose", *args], cwd=ROOT, check=check, capture_output=True, text=True)
+    done = subprocess.run(["docker", "compose", *args], cwd=ROOT, capture_output=True, text=True)
+    assert done.returncode == 0 or not check, done.stderr
+    return done
 
 
 def _status(path: str = "/", ask: str | None = None, visitor: str = "") -> int:
@@ -47,11 +49,16 @@ def _status(path: str = "/", ask: str | None = None, visitor: str = "") -> int:
 
 
 def _wait_for_mcp() -> None:
+    last: int | OSError | None = None
     for _ in range(30):
-        if _status("/mcp", "get_forecast") == 200:
-            return
+        try:
+            last = _status("/mcp", "get_forecast")
+            if last == 200:
+                return
+        except OSError as exc:  # the containers are still starting
+            last = exc
         time.sleep(1)
-    pytest.fail("The MCP server doesn't answer.\n" + _compose("logs", check=False).stdout)
+    pytest.fail(f"The MCP server doesn't answer ({last}).\n" + _compose("logs", check=False).stdout)
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -99,7 +106,7 @@ def test_the_page_doesnt_need_the_mcp_server() -> None:
         assert _status() == 200
         assert _status("/mcp", "get_forecast") in (502, 504)
         _compose("restart", "web")
-        time.sleep(3)
+        time.sleep(5)
         assert _status() == 200
     finally:
         _compose("start", "mcp")

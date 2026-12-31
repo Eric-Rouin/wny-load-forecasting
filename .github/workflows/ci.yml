@@ -60,6 +60,11 @@ jobs:
       - name: Test the containers
         env:
           WNYLOAD_TEST_CONTAINERS: "yes"
+        shell: bash  # so that the result of pytest counts, not that of tee
         run: |
           pip install "pytest>=9"
-          pytest -v tests/test_containers.py
+          pytest -v tests/test_containers.py | tee result.txt
+
+      - name: Say what failed on the run's page
+        if: failure()
+        run: echo "::error title=Containers::$(grep '^E  ' result.txt | sort -u | head -15 | cut -c1-300 | tr '\n' ' ')"
