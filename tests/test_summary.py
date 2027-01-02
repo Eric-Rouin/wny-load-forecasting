@@ -297,6 +297,63 @@ def test_the_helper_leaves_ollama_as_it_was(monkeypatch: pytest.MonkeyPatch) -> 
     assert ollama.log == []
 
 
+class _Card:
+    """Stands in for the graphics card and the programs on it."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch, free: float, *programs: tuple[str, float]) -> None:
+        self.free, self.closed = free, []
+        self.programs = [{"name": name, "pid": n, "gb": gb} for n, (name, gb) in enumerate(programs)]
+        monkeypatch.setattr(summary_server, "card_free_gb", lambda: self.free)
+        monkeypatch.setattr(summary_server, "windows_free_gb", lambda: 40.0)
+        monkeypatch.setattr(summary_server, "_programs", lambda: self.programs)
+        monkeypatch.setattr(summary_server.subprocess, "run", self.stop)
+        monkeypatch.setattr(summary_server.subprocess, "CREATE_NO_WINDOW", 0, raising=False)  # Windows only
+        monkeypatch.setattr(summary_server, "SETTLE_SECONDS", 0)
+        monkeypatch.setattr(summary_server, "may_close", ["overlay", "Chat", "Editor"])
+
+    def stop(self, command: list[str], **more) -> None:
+        assert command[:2] == ["taskkill", "/F"] and set(command[2::2]) == {"/PID"}
+        for pid in map(int, command[3::2]):
+            self.closed.append(self.programs[pid]["name"])
+            self.free += self.programs[pid]["gb"]
+
+
+APPS = [("Game", 1.0), ("Editor", 0.3), ("OverlayHelper", 0.0), ("Overlay", 0.5), ("Chat", 0.6)]
+
+
+@pytest.mark.parametrize("free, closed", [
+    (15.4, ["OverlayHelper", "Overlay"]),  # the first is enough
+    (14.6, ["OverlayHelper", "Overlay", "Chat"]),
+    (14.2, ["OverlayHelper", "Overlay", "Chat", "Editor"]),
+    (14.0, []),  # all of them wouldn't be enough
+])
+def test_the_helper_closes_no_more_apps_than_it_needs(monkeypatch: pytest.MonkeyPatch, free: float, closed: list[str]) -> None:
+    card = _Card(monkeypatch, free, *APPS)
+    room = summary_server._make_room(free)
+    assert card.closed == closed
+    assert (room >= summary_server.CARD_GB) == bool(closed)
+
+
+def test_the_helper_leaves_other_apps_alone(monkeypatch: pytest.MonkeyPatch) -> None:
+    card = _Card(monkeypatch, 15.0, ("Other", 2.0), ("Overlay", 0.0), ("Chat", 0.6))
+    summary_server._make_room(15.0)
+    assert card.closed == ["Chat"]  # the other isn't on the list, and the overlay isn't on the card
+    card = _Card(monkeypatch, 15.0, *APPS)
+    monkeypatch.setattr(summary_server, "windows_free_gb", lambda: 10.0)  # the model couldn't load anyway
+    summary_server._make_room(15.0)
+    monkeypatch.setattr(summary_server, "windows_free_gb", lambda: 40.0)
+    monkeypatch.setattr(summary_server, "may_close", [])  # as it is without --close
+    summary_server._make_room(15.0)
+    assert card.closed == []
+
+
+def test_an_empty_app_name_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("sys.argv", ["summary_server", "--close", " "])
+    with pytest.raises(SystemExit):
+        summary_server.main()
+    assert summary_server.may_close == []
+
+
 def test_the_helper_says_so_if_ollama_doesnt_start(monkeypatch: pytest.MonkeyPatch) -> None:
     ollama = _Ollama(monkeypatch, running=False)
     monkeypatch.setattr(ollama, "start", None)

@@ -4,13 +4,20 @@ The home server has no graphics card, so it asks this program (see wnyload/ai_su
 passes the request on to a language model in Ollama (https://ollama.com) on the same computer.
 Ollama itself stays closed to the network: it has no password, and could be told to download or
 delete models. This program can only write one short text at a time, and only does so when the
-card has room, so it never gets in the way of a game. If Ollama isn't running, this program starts
+card has room, so it never gets in the way of a game. It can also make room, by closing the apps you
+name with --close, one by one. If Ollama isn't running, this program starts
 it, without a window, and closes it again when the model has left the card.
 
 By default only this computer can reach it. To let the home server in:
   python -m wnyload.summary_server --listen 0.0.0.0 --allow <the server's address>
-and allow that one address in the firewall. Never open this to the internet. Started with pythonw,
-it has no window, and writes what it does to reports/summary_server.log instead.
+and allow that one address in the firewall. Never open this to the internet.
+
+To let it close apps when the card is a little too full, name them in the order they may go:
+  python -m wnyload.summary_server --close Overwolf --close Discord
+Each name stands for every program whose name starts with it. They are closed even with a window open,
+at once and without a chance to save, and don't come back by themselves, so name only apps that can go
+at any time. If closing them all wouldn't make enough room, as during a game, none is closed. Started
+with pythonw, it has no window, and writes what it does to reports/summary_server.log instead.
 
 It needs only Python's standard library, and Windows, whose counters it reads.
 """
@@ -38,6 +45,9 @@ OPTIONS = {"temperature": 0.7, "num_ctx": 2048, "num_batch": 256, "num_predict":
 
 START_SECONDS = 30  # for Ollama to answer after it is started
 CLOSE_SECONDS = 75  # after the last text, by when the model has left the card
+SETTLE_SECONDS = 2  # for the card's memory to be given back after an app is closed
+
+may_close: list[str] = []  # apps that may be closed to make room, first one first; see --close
 
 _writing = threading.Lock()
 _started: subprocess.Popen | None = None  # Ollama, if this program started it
@@ -128,6 +138,42 @@ def card_free_gb() -> float:
     return int(out.stdout) / 2**30
 
 
+def _programs() -> list[dict]:
+    """Every running program: its name, id and memory on the graphics card."""
+    script = (r"$gb = @{}; (Get-Counter '\GPU Process Memory(*)\Dedicated Usage' -ErrorAction SilentlyContinue).CounterSamples | "
+              r"ForEach-Object { if ($_.InstanceName -match '^pid_(\d+)_') { $gb[$matches[1]] += $_.CookedValue / 1GB } }; "
+              r"ConvertTo-Json -Compress @(Get-Process | ForEach-Object { [pscustomobject]@{ name = $_.ProcessName; pid = $_.Id; "
+              r"gb = [double]$gb[[string]$_.Id] } })")
+    out = subprocess.run(["powershell", "-NoProfile", "-Command", script], capture_output=True, text=True, check=True, timeout=30,
+                         creationflags=subprocess.CREATE_NO_WINDOW)
+    return json.loads(out.stdout)
+
+
+def _closable() -> list[tuple[str, list[dict]]]:
+    """The apps that may be closed now, in order, each with its programs: running, and on the card."""
+    programs = _programs()
+    apps = [(app, [p for p in programs if p["name"].lower().startswith(app.lower())]) for app in may_close]
+    return [(app, own) for app, own in apps if any(p["gb"] for p in own)]
+
+
+def _make_room(free: float) -> float:
+    """Close apps one by one until the model fits, or none if it wouldn't fit anyway. Returns what is free then."""
+    if not may_close or windows_free_gb() < SPARE_GB + CARD_GB:
+        return free
+    apps = _closable()
+    if free + sum(p["gb"] for _, own in apps for p in own) < CARD_GB:
+        return free
+    for app, own in apps:
+        subprocess.run(["taskkill", "/F", *(word for p in own for word in ("/PID", str(p["pid"])))], capture_output=True, timeout=30,
+                       creationflags=subprocess.CREATE_NO_WINDOW)
+        time.sleep(SETTLE_SECONDS)
+        free = card_free_gb()
+        print(f"Closed {app} to make room: {free:.1f} GB of the card's memory is free now", flush=True)
+        if free >= CARD_GB:
+            break
+    return free
+
+
 def windows_free_gb() -> float:
     """Memory that Windows can still give out, page file included."""
     class Status(ctypes.Structure):
@@ -150,7 +196,7 @@ def write(prompt: str, seed: int) -> str:
         except OSError:
             loaded, running = [], False
         if MODEL not in loaded:
-            if (free := card_free_gb()) < CARD_GB:
+            if (free := card_free_gb()) < CARD_GB and (free := _make_room(free)) < CARD_GB:
                 raise Busy(f"the graphics card is in use ({free:.1f} GB of its memory is free, and the model needs {CARD_GB})")
             if (free := windows_free_gb()) < SPARE_GB + CARD_GB:
                 raise Busy(f"Windows is low on memory ({free:.1f} GB is left, page file included)")
@@ -206,7 +252,12 @@ def main() -> None:
     parser.add_argument("--listen", default="127.0.0.1", help="address to listen on (default: this computer only)")
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--allow", action="append", default=[], help="another address that may ask; can be repeated")
+    parser.add_argument("--close", action="append", default=[], metavar="APP",
+                        help="an app that may be closed to make room on the card; can be repeated, first one first")
     args = parser.parse_args()
+    if not all(app.strip() for app in args.close):
+        parser.error("--close needs the name of an app")  # an empty name would stand for every program
+    may_close[:] = args.close
     if sys.stdout is None:  # pythonw
         sys.stdout = sys.stderr = LOG.open("a", encoding="utf-8", buffering=1)
     Handler.allowed = {"127.0.0.1", *args.allow}

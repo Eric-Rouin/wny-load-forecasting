@@ -223,7 +223,10 @@ The home server has no graphics card, so it asks the PC over the home network:
 2. Run `python -m wnyload.summary_server --listen 0.0.0.0 --allow <the server's address>` there, and allow
    only that address in the firewall. This small program keeps Ollama itself closed to the network, and
    refuses while something else, such as a game, is using the card. It starts Ollama if it isn't running,
-   and closes it again about a minute after the text is written.
+   and closes it again about a minute after the text is written. If everyday apps take up a little too much
+   of the card, it can close them: add `--close <app>` for each one, in the order they may go. It closes no
+   more than it needs, and none at all if that still wouldn't make enough room. It doesn't wait for them
+   to save, even with a window open, so name only apps that can go at any time.
 3. On the server, put `SUMMARY_PC=http://<the PC's address>:8765` in a file named `.env`. The daily job
    then asks once. To keep trying until the PC is on, schedule this every half hour until the evening:
    `docker compose run --rm daily python -m wnyload.ai_summary`.
